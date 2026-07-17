@@ -1,0 +1,115 @@
+
+"use client";
+
+import { useMemo } from 'react';
+import { collection, query, orderBy, addDoc, deleteDoc, updateDoc, doc, serverTimestamp } from 'firebase/firestore';
+import { useFirestore, useCollection } from '@/firebase';
+import { errorEmitter } from '@/firebase/error-emitter';
+import { FirestorePermissionError } from '@/firebase/errors';
+
+export interface LedgerEntry {
+  id: string;
+  date: string;
+  worldwideWork: number;
+  congregation: number;
+  dailySum: number;
+  observations?: string;
+  createdAt?: any;
+}
+
+export function useLedger(selectedDate: Date, userId: string | undefined) {
+  const firestore = useFirestore();
+
+  const year = selectedDate.getFullYear().toString();
+  const month = (selectedDate.getMonth() + 1).toString().padStart(2, '0');
+
+  const donationsQuery = useMemo(() => {
+    if (!firestore || !userId) return null;
+    // O caminho agora inclui o userId para isolamento total de dados
+    return query(
+      collection(firestore, 'users', userId, 'donations', year, 'months', month, 'entries'), 
+      orderBy('date', 'desc')
+    );
+  }, [firestore, year, month, userId]);
+
+  const { data: entries, loading } = useCollection<LedgerEntry>(donationsQuery as any);
+
+  const addEntry = (entry: Omit<LedgerEntry, 'id' | 'dailySum'>) => {
+    if (!firestore || !userId) return;
+
+    const [eYear, eMonth] = entry.date.split('-');
+    const dailySum = (entry.worldwideWork || 0) + (entry.congregation || 0);
+    const donationData = {
+      ...entry,
+      dailySum,
+      createdAt: serverTimestamp(),
+    };
+
+    const targetCollection = collection(firestore, 'users', userId, 'donations', eYear, 'months', eMonth, 'entries');
+    
+    addDoc(targetCollection, donationData)
+      .catch(async (error) => {
+        const permissionError = new FirestorePermissionError({
+          path: targetCollection.path,
+          operation: 'create',
+          requestResourceData: donationData,
+        });
+        errorEmitter.emit('permission-error', permissionError);
+      });
+  };
+
+  const updateEntry = (id: string, originalDate: string, entry: Omit<LedgerEntry, 'id' | 'dailySum' | 'createdAt'>) => {
+    if (!firestore || !userId) return;
+
+    const [oldYear, oldMonth] = originalDate.split('-');
+    const [newYear, newMonth] = entry.date.split('-');
+    
+    const dailySum = (entry.worldwideWork || 0) + (entry.congregation || 0);
+    const donationData = {
+      ...entry,
+      dailySum,
+    };
+
+    // Se a data mudou de mês ou ano, precisamos mover o registro para a subcoleção correta
+    if (oldYear !== newYear || oldMonth !== newMonth) {
+      deleteEntry(id, originalDate);
+      addEntry(entry);
+      return;
+    }
+
+    const docRef = doc(firestore, 'users', userId, 'donations', newYear, 'months', newMonth, 'entries', id);
+    updateDoc(docRef, donationData)
+      .catch(async (error) => {
+        const permissionError = new FirestorePermissionError({
+          path: docRef.path,
+          operation: 'update',
+          requestResourceData: donationData,
+        });
+        errorEmitter.emit('permission-error', permissionError);
+      });
+  };
+
+  const deleteEntry = (id: string, date: string) => {
+    if (!firestore || !userId) return;
+
+    const [y, m] = date.split('-');
+    const docRef = doc(firestore, 'users', userId, 'donations', y, 'months', m, 'entries', id);
+    
+    deleteDoc(docRef)
+      .catch(async (error) => {
+        const permissionError = new FirestorePermissionError({
+          path: docRef.path,
+          operation: 'delete',
+        });
+        errorEmitter.emit('permission-error', permissionError);
+      });
+  };
+
+  return { 
+    entries: entries || [], 
+    addEntry, 
+    updateEntry,
+    deleteEntry, 
+    isLoaded: !loading && !!userId
+  };
+}
