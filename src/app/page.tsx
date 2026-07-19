@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Menu, FileDown, Eye } from "lucide-react";
 import Image from "next/image";
 import { generateAndOpenMonthlyReport, generateAndShareMonthlyReport, generateAndDownloadMonthlyReport } from "@/lib/report-generator";
+import { TermsModal } from "@/components/terms-modal";
 
 export default function Home() {
   const router = useRouter();
@@ -189,6 +190,8 @@ export default function Home() {
       </main>
 
       <AddEntryModal onAdd={addEntry} />
+      
+      <TermsModal userId={user.uid} />
       
       <footer className="mt-12 py-8 border-t text-center text-muted-foreground text-xs px-4">
         <p suppressHydrationWarning>© {new Date().getFullYear()} Controle de Donativos • Transparência e propósito na gestão financeira.</p>
