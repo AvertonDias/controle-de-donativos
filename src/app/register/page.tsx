@@ -96,6 +96,10 @@ export default function RegisterPage() {
       await signInWithPopup(auth, provider);
       router.push("/register/complete");
     } catch (error: any) {
+      if (error.code === 'auth/popup-closed-by-user') {
+        console.log("Cadastro com Google cancelado pelo usuário.");
+        return;
+      }
       let errorMessage = "Não foi possível cadastrar com sua conta Google.";
       toast({
         variant: "destructive",
@@ -367,92 +371,57 @@ export default function RegisterPage() {
           </DialogHeader>
           
           <div className="flex-1 overflow-y-auto pr-2 my-4 space-y-4 text-xs text-slate-600 leading-relaxed border-y py-4">
-            <p>
-              Bem-vindo(a) ao <strong>Controle de Donativos</strong>. Nós valorizamos sua privacidade e estamos comprometidos em proteger suas informações pessoais. Esta Política de Privacidade explica como coletamos, utilizamos, armazenamos, protegemos e, quando necessário, compartilhamos seus dados ao utilizar nosso aplicativo de controle contábil. Ao utilizar o aplicativo, você declara que leu e concorda com esta Política de Privacidade.
-            </p>
+            <p>A Ton Aplicativos respeita a privacidade de seus usuários e está comprometida com a proteção dos dados pessoais tratados pelo aplicativo Controle de Donativos. Esta Política explica como as informações são coletadas, utilizadas, armazenadas e protegidas, em conformidade com a Lei Geral de Proteção de Dados (Lei nº 13.709/2018 – LGPD) e com as diretrizes aplicáveis da Google Play e da Apple App Store. Ao utilizar este aplicativo, o usuário declara que leu e concorda com esta Política.</p>
 
             <div>
               <h4 className="font-bold text-slate-800 text-sm mb-1">1. Quem somos</h4>
-              <p>Este aplicativo é desenvolvido e mantido por:</p>
-              <ul className="list-disc pl-4 mt-1 space-y-1">
-                <li><strong>Desenvolvedor:</strong> Averton Silva Dias</li>
-                <li><strong>E-mail para contato:</strong> tonaplicativos@gmail.com</li>
-                <li><strong>Site:</strong> <a href="https://aplicativos-ton.vercel.app/" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">https://aplicativos-ton.vercel.app/</a></li>
-              </ul>
+              <p>Este aplicativo é desenvolvido e mantido por: Ton Aplicativos. E-mail: tonaplicativos@gmail.com. Site: <a href="https://aplicativos-ton.vercel.app/" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">https://aplicativos-ton.vercel.app/</a></p>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">2. Quais dados coletamos</h4>
-              <p>Dependendo das funcionalidades utilizadas, o aplicativo poderá coletar:</p>
-              <ul className="list-disc pl-4 mt-1 space-y-1">
-                <li><strong>Dados informados pelo usuário:</strong> Nome, E-mail, Foto de perfil, Telefone (quando necessário), e dados cadastrados voluntariamente.</li>
-                <li><strong>Dados da conta:</strong> Identificador do usuário (UID) e informações de autenticação.</li>
-                <li><strong>Dados do dispositivo:</strong> Modelo do aparelho, sistema operacional, idioma, fuso horário, endereço IP, identificadores técnicos.</li>
-                <li><strong>Dados de uso:</strong> Horário de acesso, recursos utilizados, informações para diagnóstico de erros e estatísticas de utilização.</li>
-                <li><strong>Notificações:</strong> Caso autorizado, token de notificações (Firebase Cloud Messaging).</li>
-                <li><strong>Localização:</strong> Somente quando necessária para determinada funcionalidade e mediante autorização.</li>
-                <li><strong>Câmera, Microfone e Arquivos:</strong> Somente quando necessário/autorizado ou quando você decidir selecionar e enviar arquivos.</li>
-              </ul>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">2. Finalidade do aplicativo</h4>
+              <p>O Controle de Donativos foi desenvolvido para auxiliar no registro, organização e acompanhamento de informações relacionadas aos donativos da congregação, facilitando controles internos, conferências, auditorias e emissão de relatórios. O aplicativo foi projetado para utilização por irmãos designados responsáveis pelo controle contábil da congregação.</p>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">3. Dados que NÃO coletamos</h4>
-              <p>Não coletamos informações além das necessárias para o funcionamento do aplicativo. Jamais coletamos dados ocultos ou realizamos monitoramento sem conhecimento do usuário.</p>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">3. Dados coletados</h4>
+              <p><strong>Dados da conta:</strong> Nome do usuário, endereço de e-mail e identificador exclusivo (UID) do Firebase Authentication. <br />
+              <strong>Dados cadastrados pelo usuário:</strong> Nome da congregação, número da congregação, nome de irmãos, valores de entradas e saídas, datas dos lançamentos, categorias financeiras, observações e informações utilizadas na elaboração de relatórios.</p>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">4. Como utilizamos seus dados</h4>
-              <p>Os dados poderão ser utilizados para: criar e manter sua conta; sincronizar informações; armazenar dados na nuvem; autenticar usuários; melhorar o desempenho; corrigir erros; oferecer suporte; enviar notificações autorizadas; proteger contra fraudes; e cumprir obrigações legais.</p>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">4. Dados que NÃO coletamos</h4>
+              <p>O aplicativo não coleta: senhas bancárias, números de cartão, chaves Pix, contas bancárias, dados biométricos, localização GPS, contatos do aparelho, fotografias, gravações de áudio, vídeos, nem realiza monitoramento do dispositivo.</p>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">5. Compartilhamento de informações</h4>
-              <p>Não vendemos, alugamos ou comercializamos informações pessoais. Os dados poderão ser compartilhados apenas quando necessário para: funcionamento dos serviços utilizados; processamento de autenticação; armazenamento em nuvem; envio de notificações; cumprimento de obrigação legal ou determinação judicial.</p>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">5. Finalidade do tratamento</h4>
+              <p>As informações são utilizadas para: registro de donativos, organização de lançamentos, geração de relatórios (PDF), conferência de movimentações, apoio às auditorias internas e sincronização segura entre dispositivos do próprio usuário.</p>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">6. Serviços de terceiros</h4>
-              <p>Este aplicativo poderá utilizar serviços como: Firebase Authentication, Cloud Firestore, Firebase Storage, Firebase Cloud Messaging (FCM), Firebase Crashlytics, Firebase Analytics, Google Sign-In, Apple Sign-In, Google Play Services e Apple Services. Cada serviço possui sua própria Política de Privacidade.</p>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">6. Compartilhamento</h4>
+              <p>A Ton Aplicativos não vende, comercializa ou compartilha dados pessoais. As informações permanecem privadas na conta do usuário, sendo compartilhadas apenas com os serviços necessários (Firebase) ou por determinação legal.</p>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">7. Segurança das informações</h4>
-              <p>Empregamos medidas técnicas e administrativas para proteger os dados contra acesso não autorizado, alteração, destruição, divulgação indevida ou perda. Embora adotemos boas práticas de segurança, nenhum sistema é completamente imune a riscos.</p>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">7. Armazenamento e Relatórios</h4>
+              <p>Dados são armazenados no Google Cloud Firestore com recursos locais para uso offline. Relatórios em PDF são gerados exclusivamente por solicitação do usuário.</p>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">8. Retenção dos dados</h4>
-              <p>Os dados permanecerão armazenados apenas pelo tempo necessário para fornecer os serviços, cumprir obrigações legais ou atender solicitações do usuário. Após esse período, poderão ser excluídos ou anodizados.</p>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">8. Segurança e Confidencialidade</h4>
+              <p>Empregamos medidas técnicas e administrativas para proteger as informações. As informações possuem natureza confidencial e o usuário compromete-se a utilizá-lo com responsabilidade, preservando o sigilo dos registros.</p>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">9. Direitos do usuário</h4>
-              <p>Nos termos da legislação aplicável, o usuário poderá solicitar: confirmação do tratamento; acesso aos dados; correção de informações; atualização cadastral; exclusão da conta; exclusão dos dados pessoais; portabilidade dos dados; e revogação do consentimento.</p>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">9. Direitos e Exclusão</h4>
+              <p>Nos termos da LGPD, o usuário pode solicitar acesso, correção, atualização ou exclusão de dados e da conta. As solicitações podem ser encaminhadas para: tonaplicativos@gmail.com.</p>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">10. Exclusão da conta</h4>
-              <p>O usuário poderá solicitar a exclusão da conta. Após a confirmação, a conta será removida e os dados poderão ser excluídos, salvo quando a legislação exigir sua manutenção.</p>
-            </div>
-
-            <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">11. Cookies e tecnologias semelhantes</h4>
-              <p>Quando aplicável, poderão ser utilizados cookies ou identificadores para autenticação, segurança, funcionamento do aplicativo e melhoria da experiência.</p>
-            </div>
-
-            <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">12. Menores de idade</h4>
-              <p>Caso o aplicativo seja destinado a menores, a utilização deverá ocorrer conforme a legislação aplicável e, quando necessário, mediante autorização dos responsáveis.</p>
-            </div>
-
-            <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">13. Alterações desta Política</h4>
-              <p>Esta Política poderá ser atualizada periodicamente. A versão mais recente estará sempre disponível.</p>
-            </div>
-
-            <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">14. Contato</h4>
-              <p>Caso tenha dúvidas sobre esta Política, entre em contato através do e-mail: <strong className="text-primary">tonaplicativos@gmail.com</strong></p>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">10. Aviso Legal</h4>
+              <p>O Controle de Donativos é uma ferramenta independente. Este aplicativo não é oficial, não possui vínculo, não é afiliado e não é endossado por qualquer organização, entidade religiosa ou instituição.</p>
             </div>
           </div>
 

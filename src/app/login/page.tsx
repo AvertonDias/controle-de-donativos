@@ -146,6 +146,10 @@ export default function LoginPage() {
 
       router.push("/");
     } catch (error: any) {
+      if (error.code === 'auth/popup-closed-by-user') {
+        console.log("Login com Google cancelado pelo usuário.");
+        return;
+      }
       console.error("Erro no login com Google:", error);
       toast({
         variant: "destructive",
