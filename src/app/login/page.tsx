@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { 
   signInWithEmailAndPassword, 
   signInWithPopup, 
-  GoogleAuthProvider 
+  GoogleAuthProvider,
+  sendPasswordResetEmail 
 } from "firebase/auth";
 import { useAuth } from "@/firebase";
 import { Button } from "@/components/ui/button";
@@ -13,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { Chrome, Eye, EyeOff } from "lucide-react";
+import { Chrome, Eye, EyeOff, ShieldAlert, KeyRound } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -22,24 +23,104 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [sendingReset, setSendingReset] = useState(false);
+  const [attempts, setAttempts] = useState(0);
+  const [isLocked, setIsLocked] = useState(false);
+  
   const auth = useAuth();
   const router = useRouter();
   const { toast } = useToast();
 
+  // Monitora as tentativas gravadas no localStorage para o email atual
+  useEffect(() => {
+    if (!email) {
+      setAttempts(0);
+      setIsLocked(false);
+      return;
+    }
+    const savedAttempts = localStorage.getItem(`login_attempts_${email}`);
+    const count = savedAttempts ? parseInt(savedAttempts, 10) : 0;
+    setAttempts(count);
+    if (count >= 5) {
+      setIsLocked(true);
+    } else {
+      setIsLocked(false);
+    }
+  }, [email]);
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!email) return;
+
+    // Se já estiver bloqueado
+    if (isLocked) {
+      toast({
+        variant: "destructive",
+        title: "Acesso bloqueado temporariamente",
+        description: "Você excedeu o limite de 5 tentativas com senha incorreta. Use a recuperação de senha por e-mail.",
+      });
+      return;
+    }
+
     setLoading(true);
     try {
       await signInWithEmailAndPassword(auth, email, password);
+      // Sucesso! Limpa as tentativas do localStorage
+      localStorage.removeItem(`login_attempts_${email}`);
       router.push("/");
+    } catch (error: any) {
+      const newAttempts = attempts + 1;
+      setAttempts(newAttempts);
+      localStorage.setItem(`login_attempts_${email}`, newAttempts.toString());
+      
+      if (newAttempts >= 5) {
+        setIsLocked(true);
+        toast({
+          variant: "destructive",
+          title: "Limite de tentativas excedido!",
+          description: "Esta conta foi temporariamente bloqueada por segurança após 5 tentativas incorretas. Redefina sua senha por e-mail para recuperar o acesso.",
+        });
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Erro ao entrar",
+          description: `E-mail ou senha incorretos. Tentativa ${newAttempts} de 5.`,
+        });
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSendResetEmail = async () => {
+    if (!email) {
+      toast({
+        variant: "destructive",
+        title: "E-mail necessário",
+        description: "Por favor, digite seu e-mail no campo acima para receber o link de recuperação.",
+      });
+      return;
+    }
+
+    setSendingReset(true);
+    try {
+      await sendPasswordResetEmail(auth, email);
+      toast({
+        title: "E-mail de recuperação enviado!",
+        description: `Enviamos um link para ${email} redefinir sua senha de forma segura.`,
+      });
+      // Após enviar a redefinição, damos uma colher de chá e resetamos as tentativas locais
+      localStorage.removeItem(`login_attempts_${email}`);
+      setAttempts(0);
+      setIsLocked(false);
     } catch (error: any) {
       toast({
         variant: "destructive",
-        title: "Erro ao entrar",
-        description: "E-mail ou senha incorretos.",
+        title: "Erro ao enviar e-mail",
+        description: "Verifique se o e-mail digitado está correto.",
       });
     } finally {
-      setLoading(false);
+      setSendingReset(false);
     }
   };
 
@@ -58,8 +139,8 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background px-4">
-      <Card className="w-full max-w-md shadow-xl border-primary/10">
+    <div className="min-h-screen flex items-center justify-center bg-slate-50/50 px-4">
+      <Card className="w-full max-w-md shadow-xl border-slate-100 rounded-2xl bg-white">
         <CardHeader className="space-y-1 text-center">
           <div className="flex justify-center mb-4">
             <div className="relative h-16 w-16 overflow-hidden rounded-xl shadow-lg shadow-primary/20">
@@ -87,63 +168,99 @@ export default function LoginPage() {
                 type="email" 
                 placeholder="seu@email.com" 
                 value={email}
-                onChange={(e) => setEmail(setFormField("email", e.target.value))}
+                onChange={(e) => setEmail(e.target.value)}
                 required 
                 autoComplete="email username"
+                className="h-11 rounded-xl"
               />
             </div>
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label htmlFor="password">Senha</Label>
-                <Link 
-                  href="/forgot-password" 
-                  className="text-sm text-primary hover:underline font-medium"
-                >
-                  Esqueceu a senha?
-                </Link>
-              </div>
-              <div className="relative">
-                <Input 
-                  id="password" 
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required 
-                  autoComplete="current-password"
-                  className="pr-10"
-                />
-                <button
+
+            {isLocked ? (
+              <div className="bg-destructive/5 border border-destructive/20 rounded-xl p-4 space-y-3">
+                <div className="flex items-start gap-2.5 text-destructive">
+                  <ShieldAlert className="h-5 w-5 shrink-0 mt-0.5" />
+                  <div>
+                    <h4 className="font-bold text-xs uppercase tracking-wider">Acesso Bloqueado</h4>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      Por segurança, esta conta foi bloqueada temporariamente neste navegador após <strong>5 erros de senha</strong> seguidos.
+                    </p>
+                  </div>
+                </div>
+                <Button
                   type="button"
-                  className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
-                  onClick={() => setShowPassword(!showPassword)}
+                  onClick={handleSendResetEmail}
+                  disabled={sendingReset}
+                  className="w-full gap-2 h-10 font-bold text-xs rounded-lg bg-destructive text-white hover:bg-destructive/90"
                 >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
+                  <KeyRound className="h-4 w-4" />
+                  {sendingReset ? "Enviando e-mail..." : "Receber link de redefinição por e-mail"}
+                </Button>
               </div>
-            </div>
-            <Button type="submit" className="w-full py-6 font-bold" disabled={loading}>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="password">Senha</Label>
+                  <Link 
+                    href="/forgot-password" 
+                    className="text-xs text-primary hover:underline font-medium"
+                  >
+                    Esqueceu a senha?
+                  </Link>
+                </div>
+                <div className="relative">
+                  <Input 
+                    id="password" 
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required 
+                    autoComplete="current-password"
+                    className="pr-10 h-11 rounded-xl"
+                  />
+                  <button
+                    type="button"
+                    className="absolute right-3 top-3.5 text-muted-foreground hover:text-foreground"
+                    onClick={() => setShowPassword(!showPassword)}
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                {attempts > 0 && (
+                  <p className="text-[11px] text-amber-600 font-medium">
+                    Tentativas incorretas: {attempts} de 5 (bloqueio automático após o limite)
+                  </p>
+                )}
+              </div>
+            )}
+
+            <Button 
+              type="submit" 
+              className="w-full h-11 font-bold rounded-xl mt-2" 
+              disabled={loading || isLocked}
+            >
               {loading ? "Entrando..." : "Entrar"}
             </Button>
           </form>
+
           <div className="relative my-6">
             <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t" />
+              <span className="w-full border-t border-slate-100" />
             </div>
-            <div className="relative flex justify-center text-xs uppercase">
-              <span className="bg-background px-2 text-muted-foreground">Ou continue com</span>
+            <div className="relative flex justify-center text-[10px] uppercase tracking-wider font-bold">
+              <span className="bg-white px-3 text-slate-400">Ou continue com</span>
             </div>
           </div>
           <Button 
             variant="outline" 
-            className="w-full py-6 font-medium gap-2 border-primary/20 hover:bg-primary/5 hover:text-primary transition-colors"
+            className="w-full h-11 font-medium gap-2 border-slate-200 hover:bg-slate-50 transition-colors rounded-xl text-xs"
             onClick={handleGoogleLogin}
           >
-            <Chrome className="h-5 w-5" />
+            <Chrome className="h-4 w-4" />
             Entrar com Google
           </Button>
         </CardContent>
-        <CardFooter className="flex flex-col space-y-4">
-          <div className="text-center text-sm text-muted-foreground">
+        <CardFooter className="flex flex-col space-y-4 pt-0">
+          <div className="text-center text-xs text-slate-500">
             Não tem uma conta?{" "}
             <Link href="/register" className="text-primary hover:underline font-bold">
               Cadastre-se agora
@@ -153,8 +270,4 @@ export default function LoginPage() {
       </Card>
     </div>
   );
-}
-
-function setFormField(field: string, value: string): string {
-  return value;
 }

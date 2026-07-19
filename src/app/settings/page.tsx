@@ -104,6 +104,15 @@ export default function SettingsPage() {
   };
 
   const handleSave = () => {
+    if (selectedDays.length < 2) {
+      toast({
+        variant: "destructive",
+        title: "Selecione pelo menos 2 dias",
+        description: "Por favor, selecione pelo menos 2 dias de reunião para salvar as configurações.",
+      });
+      return;
+    }
+
     updateSettings({ 
       meetingDays: selectedDays,
       secretaryName,
@@ -187,29 +196,29 @@ export default function SettingsPage() {
           <Card className={`mb-6 ${hasChanges ? "border-amber-200 shadow-md" : ""}`}>
             <CardHeader>
               <CardTitle className="font-headline text-2xl text-primary flex items-center gap-2">
-                <User className="h-6 w-6" /> Responsáveis
+                <User className="h-6 w-6" /> Responsáveis (Opcional)
               </CardTitle>
               <CardDescription>
-                Informe os nomes dos responsáveis que aparecerão nos relatórios.
+                Informe os nomes dos responsáveis que aparecerão nos relatórios. Você pode deixar em branco se preferir.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
-                <Label htmlFor="secretaryName">Nome do secretário</Label>
+                <Label htmlFor="secretaryName">Nome do secretário (Opcional)</Label>
                 <Input 
                   id="secretaryName" 
                   value={secretaryName} 
                   onChange={(e) => setSecretaryName(e.target.value)} 
-                  placeholder="Nome completo"
+                  placeholder="Nome completo (opcional)"
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="accountsServantName">Nome do servo de contas</Label>
+                <Label htmlFor="accountsServantName">Nome do servo de contas (Opcional)</Label>
                 <Input 
                   id="accountsServantName" 
                   value={accountsServantName} 
                   onChange={(e) => setAccountsServantName(e.target.value)} 
-                  placeholder="Nome completo"
+                  placeholder="Nome completo (opcional)"
                 />
               </div>
             </CardContent>
@@ -218,10 +227,10 @@ export default function SettingsPage() {
           <Card className={hasChanges ? "border-amber-200 shadow-md" : ""}>
             <CardHeader>
               <CardTitle className="font-headline text-2xl text-primary flex items-center gap-2">
-                <Calendar className="h-6 w-6" /> Dias de Reunião
+                <Calendar className="h-6 w-6" /> Dias de Reunião (Mínimo de 2 dias)
               </CardTitle>
               <CardDescription>
-                Selecione os dias da semana em que sua congregação realiza reuniões. O sistema usará isso para auditar se há lançamentos nestes dias.
+                Selecione pelo menos 2 dias da semana em que sua congregação realiza reuniões. O sistema usará isso para auditar se há lançamentos nestes dias de forma precisa.
               </CardDescription>
             </CardHeader>
             <CardContent>

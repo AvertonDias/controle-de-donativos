@@ -11,12 +11,16 @@ export interface UserSettings {
   meetingDays: number[]; // [0, 1, 2, 3, 4, 5, 6] onde 0 é domingo
   secretaryName: string;
   accountsServantName: string;
+  acceptedTermsAt?: string;
+  acceptedTermsVersion?: string;
 }
 
 const DEFAULT_SETTINGS: UserSettings = {
   meetingDays: [4, 6], // Quinta e Sábado por padrão
   secretaryName: "",
   accountsServantName: "",
+  acceptedTermsAt: "",
+  acceptedTermsVersion: "",
 };
 
 export function useUserSettings(userId: string | undefined) {

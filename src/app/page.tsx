@@ -20,24 +20,27 @@ import { generateAndOpenMonthlyReport, generateAndShareMonthlyReport, generateAn
 export default function Home() {
   const router = useRouter();
   const { user, loading: userLoading } = useUser();
-  const [selectedMonth, setSelectedMonth] = React.useState<Date | null>(null);
+  const [selectedMonth, setSelectedMonth] = React.useState<Date>(() => new Date());
   const [mounted, setMounted] = React.useState(false);
   const [isGenerating, setIsGenerating] = React.useState(false);
   const [isSharing, setIsSharing] = React.useState(false);
   
   React.useEffect(() => {
-    setSelectedMonth(new Date());
     setMounted(true);
   }, []);
 
-  const { entries, addEntry, updateEntry, deleteEntry, isLoaded } = useLedger(selectedMonth || new Date(), user?.uid);
-  const { settings } = useUserSettings(user?.uid);
+  const { entries, addEntry, updateEntry, deleteEntry, isLoaded } = useLedger(selectedMonth, user?.uid);
+  const { settings, loading: settingsLoading } = useUserSettings(user?.uid);
 
   React.useEffect(() => {
     if (!userLoading && !user) {
       router.push("/login");
+    } else if (!userLoading && user && !settingsLoading && settings) {
+      if (!settings.meetingDays || settings.meetingDays.length < 2) {
+        router.push("/register/complete");
+      }
     }
-  }, [user, userLoading, router]);
+  }, [user, userLoading, settings, settingsLoading, router]);
 
   const filteredTotals = React.useMemo(() => {
     return entries.reduce(
@@ -56,7 +59,7 @@ export default function Home() {
     try {
       generateAndDownloadMonthlyReport(
         entries, 
-        selectedMonth || new Date(), 
+        selectedMonth, 
         settings
       );
     } finally {
@@ -78,7 +81,7 @@ export default function Home() {
     }
   };
 
-  if (userLoading || !user) {
+  if (!mounted || userLoading || !user) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="animate-pulse text-primary font-headline text-xl">carregando</div>
