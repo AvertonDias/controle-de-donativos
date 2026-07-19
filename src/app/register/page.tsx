@@ -261,7 +261,7 @@ export default function RegisterPage() {
 
       {/* Modal - Termos de Uso */}
       <Dialog open={showTerms} onOpenChange={setShowTerms}>
-        <DialogContent className="sm:max-w-[500px] max-h-[85vh] flex flex-col p-6 rounded-2xl">
+        <DialogContent className="sm:max-w-[550px] max-h-[85vh] flex flex-col p-6 rounded-2xl">
           <DialogHeader className="space-y-1">
             <div className="flex items-center gap-2 text-primary">
               <FileText className="h-5 w-5" />
@@ -274,38 +274,68 @@ export default function RegisterPage() {
           
           <div className="flex-1 overflow-y-auto pr-2 my-4 space-y-4 text-xs text-slate-600 leading-relaxed border-y py-4">
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">1. Objeto e Definição</h4>
-              <p>
-                Este aplicativo consiste em um sistema de controle de livro-caixa, donativos e relatórios financeiros voltado para uso estritamente operacional por congregações locais. Ele visa organizar de forma prática e em conformidade com as necessidades internas os registros de receitas e despesas.
-              </p>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">1. Aceitação</h4>
+              <p>Ao utilizar o aplicativo Controle de Donativos, o usuário concorda integralmente com estes Termos de Uso.</p>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">2. Elegibilidade e Cadastro</h4>
-              <p>
-                O uso deste sistema é destinado exclusivamente a membros voluntários ou pessoas designadas pela administração da congregação. Ao criar uma conta, o usuário se compromete a fornecer informações verídicas e manter a segurança de suas credenciais de acesso, sendo integralmente responsável pelas operações realizadas em seu nome.
-              </p>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">2. Objetivo</h4>
+              <p>O aplicativo Controle de Donativos foi desenvolvido para fornecer ferramentas práticas de gestão financeira consolidada para congregações locais, facilitando o registro do livro-caixa, entradas de donativos, despesas e emissão de relatórios de auditoria financeira mensal e anual de forma segura.</p>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">3. Responsabilidades do Usuário</h4>
-              <p>
-                O usuário é responsável por registrar de forma fidedigna as transações financeiras. É expressamente proibida a utilização do sistema para qualquer fim ilícito, para fins comerciais, ou para inserção de dados que infrinjam direitos de terceiros ou as políticas éticas da congregação.
-              </p>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">3. Cadastro</h4>
+              <p>Quando necessário: as informações deverão ser verdadeiras; o usuário é responsável pela segurança da conta; o compartilhamento de senhas é de responsabilidade do usuário.</p>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">4. Limitação de Responsabilidade</h4>
-              <p>
-                Este sistema é disponibilizado &quot;como está&quot;, não havendo garantias expressas ou implícitas de que estará disponível ininterruptamente. A administração do aplicativo empenha-se em manter as ferramentas seguras e livres de erros, porém não se responsabiliza por perdas acidentais de dados decorrentes de fatores de infraestrutura de terceiros.
-              </p>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">4. Uso permitido</h4>
+              <p>É permitido utilizar o aplicativo exclusivamente para as finalidades previstas.</p>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">5. Alteração dos Termos</h4>
-              <p>
-                Estes Termos podem ser atualizados periodicamente para refletir melhorias no sistema ou adequações de legislação. O uso contínuo após as modificações constituirá aceitação tácita dos novos termos.
-              </p>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">5. É proibido</h4>
+              <p>O usuário não poderá: tentar invadir servidores; explorar falhas; distribuir vírus; modificar o aplicativo; copiar partes protegidas; utilizar robôs para acesso automatizado sem autorização; utilizar informações falsas; praticar atividades ilegais; violar direitos autorais; prejudicar outros usuários.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">6. Suspensão</h4>
+              <p>Poderemos suspender ou encerrar contas que violem estes Termos.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">7. Atualizações</h4>
+              <p>O aplicativo poderá receber atualizações sem aviso prévio.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">8. Disponibilidade</h4>
+              <p>Não garantimos disponibilidade ininterrupta dos serviços. Poderão ocorrer manutenções programadas ou emergenciais.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">9. Propriedade intelectual</h4>
+              <p>Todo o conteúdo do aplicativo pertence ao desenvolvedor ou aos respectivos titulares. É proibida a reprodução sem autorização.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">10. Limitação de responsabilidade</h4>
+              <p>Não nos responsabilizamos por: falhas da internet; problemas do dispositivo; indisponibilidade de serviços de terceiros; uso inadequado do aplicativo; perdas decorrentes do descumprimento destes Termos.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">11. Cancelamento</h4>
+              <p>O usuário poderá deixar de utilizar o aplicativo a qualquer momento. Também poderá solicitar a exclusão da conta.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">12. Alterações</h4>
+              <p>Os Termos poderão ser modificados sempre que necessário.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">13. Legislação</h4>
+              <p>Estes Termos são regidos pelas leis da República Federativa do Brasil, especialmente pela Lei Geral de Proteção de Dados (LGPD), pelo Marco Civil da Internet e demais normas aplicáveis.</p>
             </div>
           </div>
 
@@ -325,65 +355,104 @@ export default function RegisterPage() {
 
       {/* Modal - Política de Privacidade */}
       <Dialog open={showPrivacy} onOpenChange={setShowPrivacy}>
-        <DialogContent className="sm:max-w-[500px] max-h-[85vh] flex flex-col p-6 rounded-2xl">
+        <DialogContent className="sm:max-w-[550px] max-h-[85vh] flex flex-col p-6 rounded-2xl">
           <DialogHeader className="space-y-1">
             <div className="flex items-center gap-2 text-emerald-600">
               <ShieldCheck className="h-5 w-5" />
-              <DialogTitle className="text-xl font-headline font-bold">Política de Privacidade (LGPD)</DialogTitle>
+              <DialogTitle className="text-xl font-headline font-bold">Política de Privacidade</DialogTitle>
             </div>
             <DialogDescription className="text-slate-500 text-xs">
-              Em total conformidade com a Lei nº 13.709/2018 (LGPD)
+              Última atualização: Julho de 2026
             </DialogDescription>
           </DialogHeader>
           
           <div className="flex-1 overflow-y-auto pr-2 my-4 space-y-4 text-xs text-slate-600 leading-relaxed border-y py-4">
+            <p>
+              Bem-vindo(a) ao <strong>Controle de Donativos</strong>. Nós valorizamos sua privacidade e estamos comprometidos em proteger suas informações pessoais. Esta Política de Privacidade explica como coletamos, utilizamos, armazenamos, protegemos e, quando necessário, compartilhamos seus dados ao utilizar nosso aplicativo de controle contábil. Ao utilizar o aplicativo, você declara que leu e concorda com esta Política de Privacidade.
+            </p>
+
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">1. Dados Pessoais Coletados</h4>
-              <p>
-                Para possibilitar o acesso seguro e o correto funcionamento do sistema, nós coletamos os seguintes dados pessoais:
-              </p>
-              <ul className="list-disc pl-4 mt-1 space-y-1 font-medium">
-                <li>Nome Completo (para identificação e autoria dos lançamentos)</li>
-                <li>Endereço de E-mail (para autenticação de login e recuperação de senha)</li>
-                <li>Nomes dos Responsáveis pela Congregação (Secretário e Servo de Contas - opcionais, utilizados exclusivamente para constar nos rodapés dos relatórios fiscais/financeiros gerados)</li>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">1. Quem somos</h4>
+              <p>Este aplicativo é desenvolvido e mantido por:</p>
+              <ul className="list-disc pl-4 mt-1 space-y-1">
+                <li><strong>Desenvolvedor:</strong> Averton Silva Dias</li>
+                <li><strong>E-mail para contato:</strong> tonaplicativos@gmail.com</li>
+                <li><strong>Site:</strong> <a href="https://aplicativos-ton.vercel.app/" target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">https://aplicativos-ton.vercel.app/</a></li>
               </ul>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">2. Finalidade do Tratamento</h4>
-              <p>
-                Os dados coletados são tratados única e exclusivamente para a finalidade de gerenciar o acesso ao livro-caixa digital e permitir a geração de relatórios de donativos oficiais da congregação. Não realizamos qualquer tipo de tratamento de dados para fins comerciais, marketing, criação de perfis comportamentais ou compartilhamento com terceiros.
-              </p>
-            </div>
-
-            <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">3. Bases Legais para o Tratamento</h4>
-              <p>
-                Em conformidade com o Artigo 7º da LGPD, o tratamento é baseado no:
-              </p>
-              <ul className="list-disc pl-4 mt-1 space-y-1 font-medium">
-                <li><strong>Consentimento do titular:</strong> fornecido de maneira livre e inequívoca ao marcar a opção de cadastro.</li>
-                <li><strong>Interesse Legítimo:</strong> para o controle seguro dos registros contábeis por parte da organização religiosa/institucional.</li>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">2. Quais dados coletamos</h4>
+              <p>Dependendo das funcionalidades utilizadas, o aplicativo poderá coletar:</p>
+              <ul className="list-disc pl-4 mt-1 space-y-1">
+                <li><strong>Dados informados pelo usuário:</strong> Nome, E-mail, Foto de perfil, Telefone (quando necessário), e dados cadastrados voluntariamente.</li>
+                <li><strong>Dados da conta:</strong> Identificador do usuário (UID) e informações de autenticação.</li>
+                <li><strong>Dados do dispositivo:</strong> Modelo do aparelho, sistema operacional, idioma, fuso horário, endereço IP, identificadores técnicos.</li>
+                <li><strong>Dados de uso:</strong> Horário de acesso, recursos utilizados, informações para diagnóstico de erros e estatísticas de utilização.</li>
+                <li><strong>Notificações:</strong> Caso autorizado, token de notificações (Firebase Cloud Messaging).</li>
+                <li><strong>Localização:</strong> Somente quando necessária para determinada funcionalidade e mediante autorização.</li>
+                <li><strong>Câmera, Microfone e Arquivos:</strong> Somente quando necessário/autorizado ou quando você decidir selecionar e enviar arquivos.</li>
               </ul>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">4. Direitos do Titular (Seus Direitos)</h4>
-              <p>
-                De acordo com o Artigo 18 da LGPD, você possui plenos direitos sobre os seus dados pessoais, incluindo:
-              </p>
-              <ul className="list-disc pl-4 mt-1 space-y-1 font-medium">
-                <li>Confirmar a existência de tratamento e acessar seus dados.</li>
-                <li>Corrigir dados incompletos ou inexatos através do painel do perfil.</li>
-                <li><strong>Direito à Eliminação:</strong> Você tem o direito de excluir permanentemente seus dados pessoais do sistema a qualquer momento. Para fazer isso, basta clicar no seu avatar, selecionar &quot;Editar Perfil&quot; e acionar o botão &quot;Excluir minha conta&quot; na Zona de Perigo.</li>
-              </ul>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">3. Dados que NÃO coletamos</h4>
+              <p>Não coletamos informações além das necessárias para o funcionamento do aplicativo. Jamais coletamos dados ocultos ou realizamos monitoramento sem conhecimento do usuário.</p>
             </div>
 
             <div>
-              <h4 className="font-bold text-slate-800 text-sm mb-1">5. Segurança e Armazenamento</h4>
-              <p>
-                Os dados são armazenados de forma extremamente segura através da infraestrutura de ponta do Firebase/Google Cloud, utilizando criptografia em trânsito e em repouso. Implementamos regras rígidas de segurança no banco de dados para garantir que apenas usuários devidamente autorizados possam visualizar as informações de sua respectiva congregação.
-              </p>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">4. Como utilizamos seus dados</h4>
+              <p>Os dados poderão ser utilizados para: criar e manter sua conta; sincronizar informações; armazenar dados na nuvem; autenticar usuários; melhorar o desempenho; corrigir erros; oferecer suporte; enviar notificações autorizadas; proteger contra fraudes; e cumprir obrigações legais.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">5. Compartilhamento de informações</h4>
+              <p>Não vendemos, alugamos ou comercializamos informações pessoais. Os dados poderão ser compartilhados apenas quando necessário para: funcionamento dos serviços utilizados; processamento de autenticação; armazenamento em nuvem; envio de notificações; cumprimento de obrigação legal ou determinação judicial.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">6. Serviços de terceiros</h4>
+              <p>Este aplicativo poderá utilizar serviços como: Firebase Authentication, Cloud Firestore, Firebase Storage, Firebase Cloud Messaging (FCM), Firebase Crashlytics, Firebase Analytics, Google Sign-In, Apple Sign-In, Google Play Services e Apple Services. Cada serviço possui sua própria Política de Privacidade.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">7. Segurança das informações</h4>
+              <p>Empregamos medidas técnicas e administrativas para proteger os dados contra acesso não autorizado, alteração, destruição, divulgação indevida ou perda. Embora adotemos boas práticas de segurança, nenhum sistema é completamente imune a riscos.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">8. Retenção dos dados</h4>
+              <p>Os dados permanecerão armazenados apenas pelo tempo necessário para fornecer os serviços, cumprir obrigações legais ou atender solicitações do usuário. Após esse período, poderão ser excluídos ou anodizados.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">9. Direitos do usuário</h4>
+              <p>Nos termos da legislação aplicável, o usuário poderá solicitar: confirmação do tratamento; acesso aos dados; correção de informações; atualização cadastral; exclusão da conta; exclusão dos dados pessoais; portabilidade dos dados; e revogação do consentimento.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">10. Exclusão da conta</h4>
+              <p>O usuário poderá solicitar a exclusão da conta. Após a confirmação, a conta será removida e os dados poderão ser excluídos, salvo quando a legislação exigir sua manutenção.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">11. Cookies e tecnologias semelhantes</h4>
+              <p>Quando aplicável, poderão ser utilizados cookies ou identificadores para autenticação, segurança, funcionamento do aplicativo e melhoria da experiência.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">12. Menores de idade</h4>
+              <p>Caso o aplicativo seja destinado a menores, a utilização deverá ocorrer conforme a legislação aplicável e, quando necessário, mediante autorização dos responsáveis.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">13. Alterações desta Política</h4>
+              <p>Esta Política poderá ser atualizada periodicamente. A versão mais recente estará sempre disponível.</p>
+            </div>
+
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm mb-1">14. Contato</h4>
+              <p>Caso tenha dúvidas sobre esta Política, entre em contato através do e-mail: <strong className="text-primary">tonaplicativos@gmail.com</strong></p>
             </div>
           </div>
 

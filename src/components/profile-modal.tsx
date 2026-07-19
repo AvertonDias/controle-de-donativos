@@ -2,8 +2,9 @@
 'use client';
 
 import * as React from 'react';
-import { updateProfile, updatePassword, deleteUser, User } from 'firebase/auth';
-import { useAuth } from '@/firebase';
+import { updateProfile, updatePassword, deleteUser, User, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, GoogleAuthProvider } from 'firebase/auth';
+import { useAuth, useFirestore } from '@/firebase';
+import { doc, deleteDoc, collection, getDocs } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { useRouter } from 'next/navigation';
 import {
@@ -37,8 +38,11 @@ export function ProfileModal({ user, open, onOpenChange }: ProfileModalProps) {
   const [loading, setLoading] = React.useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = React.useState(false);
   const [deleteLoading, setDeleteLoading] = React.useState(false);
+  const [passwordForDelete, setPasswordForDelete] = React.useState('');
+  const [showPasswordForDelete, setShowPasswordForDelete] = React.useState(false);
   const { toast } = useToast();
   const auth = useAuth();
+  const firestore = useFirestore();
 
   // Atualiza o nome local quando o usuário do firebase mudar
   React.useEffect(() => {
@@ -96,24 +100,87 @@ export function ProfileModal({ user, open, onOpenChange }: ProfileModalProps) {
   React.useEffect(() => {
     if (!open) {
       setShowDeleteConfirm(false);
+      setPasswordForDelete('');
+      setShowPasswordForDelete(false);
     }
   }, [open]);
 
   const handleDeleteAccount = async () => {
     setDeleteLoading(true);
     try {
+      const isGoogleUser = user.providerData.some(p => p.providerId === 'google.com');
+
+      // 1. Reautenticação segura do usuário
+      if (!isGoogleUser) {
+        if (!passwordForDelete) {
+          toast({
+            variant: 'destructive',
+            title: 'Senha necessária',
+            description: 'Por favor, insira sua senha atual para confirmar a exclusão da conta.',
+          });
+          setDeleteLoading(false);
+          return;
+        }
+        const credential = EmailAuthProvider.credential(user.email!, passwordForDelete);
+        await reauthenticateWithCredential(user, credential);
+      } else {
+        const provider = new GoogleAuthProvider();
+        await reauthenticateWithPopup(user, provider);
+      }
+
+      // 2. Apaga de forma profunda todos os dados do usuário no Firestore
+      if (firestore) {
+        // Deletar o documento de configurações gerais
+        const settingsRef = doc(firestore, 'users', user.uid, 'settings', 'general');
+        await deleteDoc(settingsRef).catch(e => console.error("Erro ao deletar configurações:", e));
+
+        // Deletar todas as entradas de doações de todos os meses de 2020 a 2032
+        const deletePromises: Promise<void>[] = [];
+        const currentYear = new Date().getFullYear();
+        const startYear = Math.min(2020, currentYear - 2);
+        const endYear = Math.max(2032, currentYear + 2);
+
+        for (let year = startYear; year <= endYear; year++) {
+          for (let month = 1; month <= 12; month++) {
+            const monthStr = month.toString().padStart(2, '0');
+            const entriesRef = collection(firestore, 'users', user.uid, 'donations', year.toString(), 'months', monthStr, 'entries');
+            
+            const deleteSubcollection = async () => {
+              try {
+                const snapshot = await getDocs(entriesRef);
+                if (!snapshot.empty) {
+                  const docDeletes = snapshot.docs.map(doc => deleteDoc(doc.ref));
+                  await Promise.all(docDeletes);
+                }
+              } catch (e) {
+                console.error(`Erro ao deletar registros de ${year}-${monthStr}:`, e);
+              }
+            };
+            deletePromises.push(deleteSubcollection());
+          }
+        }
+        await Promise.all(deletePromises);
+      }
+
+      // 3. Exclui definitivamente a conta de autenticação
       await deleteUser(user);
+      
       toast({
         title: 'Conta excluída!',
-        description: 'Sua conta de usuário foi permanentemente removida.',
+        description: 'Sua conta de usuário e dados foram permanentemente removidos.',
       });
       onOpenChange(false);
       router.push('/register');
     } catch (error: any) {
+      console.error("Erro ao excluir conta:", error);
       let message = error.message || 'Não foi possível excluir sua conta.';
       
       if (error.code === 'auth/requires-recent-login') {
-        message = 'Por motivos de segurança, você precisa ter feito login recentemente para excluir sua conta. Por favor, saia e faça login novamente.';
+        message = 'Por motivos de segurança, você precisa reautenticar para poder excluir sua conta.';
+      } else if (error.code === 'auth/wrong-password') {
+        message = 'A senha digitada está incorreta. Por favor, tente novamente.';
+      } else if (error.code === 'auth/user-mismatch') {
+        message = 'A credencial fornecida não corresponde ao usuário conectado.';
       }
 
       toast({
@@ -238,16 +305,49 @@ export function ProfileModal({ user, open, onOpenChange }: ProfileModalProps) {
                 </Button>
               ) : (
                 <div className="bg-destructive/5 border border-destructive/20 rounded-xl p-3 space-y-3">
-                  <p className="text-xs text-destructive font-semibold leading-relaxed">
-                    Aviso: Esta ação é irreversível e excluirá permanentemente sua conta de usuário.
+                  <p className="text-[11px] text-destructive font-medium leading-relaxed">
+                    Aviso: Esta ação é irreversível. Excluirá permanentemente seus dados do livro-caixa e o seu cadastro de login.
                   </p>
+                  
+                  {user.providerData.some(p => p.providerId === 'google.com') ? (
+                    <p className="text-[10px] text-slate-500 leading-normal">
+                      Sua conta é vinculada ao Google. Ao clicar em excluir, uma janela popup se abrirá para que você reautentique com sua conta Google com segurança antes de remover o cadastro.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="delete-confirm-password" className="text-[10px] text-slate-600 font-bold uppercase tracking-wide">
+                        Sua Senha Atual
+                      </Label>
+                      <div className="relative">
+                        <Input
+                          id="delete-confirm-password"
+                          type={showPasswordForDelete ? "text" : "password"}
+                          value={passwordForDelete}
+                          onChange={(e) => setPasswordForDelete(e.target.value)}
+                          placeholder="Digite sua senha para confirmar"
+                          className="pr-10 h-9 text-xs rounded-lg border-destructive/20 focus-visible:ring-destructive bg-white"
+                        />
+                        <button
+                          type="button"
+                          className="absolute right-3 top-2.5 text-muted-foreground hover:text-foreground"
+                          onClick={() => setShowPasswordForDelete(!showPasswordForDelete)}
+                        >
+                          {showPasswordForDelete ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex gap-2">
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="flex-1 h-9 rounded-lg font-semibold text-slate-600 hover:bg-slate-100 text-xs"
-                      onClick={() => setShowDeleteConfirm(false)}
+                      className="flex-1 h-9 rounded-lg font-semibold text-slate-600 hover:bg-slate-100 text-xs border border-slate-200 bg-white"
+                      onClick={() => {
+                        setShowDeleteConfirm(false);
+                        setPasswordForDelete('');
+                      }}
                       disabled={deleteLoading}
                     >
                       Cancelar

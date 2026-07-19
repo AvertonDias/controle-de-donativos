@@ -6,7 +6,9 @@ import {
   signInWithEmailAndPassword, 
   signInWithPopup, 
   GoogleAuthProvider,
-  sendPasswordResetEmail 
+  sendPasswordResetEmail,
+  getAdditionalUserInfo,
+  deleteUser
 } from "firebase/auth";
 import { useAuth } from "@/firebase";
 import { Button } from "@/components/ui/button";
@@ -127,9 +129,24 @@ export default function LoginPage() {
   const handleGoogleLogin = async () => {
     const provider = new GoogleAuthProvider();
     try {
-      await signInWithPopup(auth, provider);
+      const result = await signInWithPopup(auth, provider);
+      const additionalInfo = getAdditionalUserInfo(result);
+      
+      if (additionalInfo?.isNewUser) {
+        // Se for um novo usuário, significa que ele não estava cadastrado previamente.
+        // Nós removemos a conta recém-criada imediatamente para evitar o cadastro direto pela tela de login.
+        await deleteUser(result.user);
+        toast({
+          variant: "destructive",
+          title: "Conta não cadastrada",
+          description: "Nenhuma conta correspondente ao seu e-mail foi encontrada. Por favor, crie sua conta na tela de cadastro antes de fazer o login.",
+        });
+        return;
+      }
+
       router.push("/");
     } catch (error: any) {
+      console.error("Erro no login com Google:", error);
       toast({
         variant: "destructive",
         title: "Erro com Google",
