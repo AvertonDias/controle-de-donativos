@@ -24,6 +24,7 @@ interface EditEntryModalProps {
 export function EditEntryModal({ entry, onClose, onUpdate }: EditEntryModalProps) {
   const [formData, setFormData] = useState({
     date: '',
+    dueDate: '',
     worldwideWork: '',
     congregation: '',
     observations: '',
@@ -33,6 +34,7 @@ export function EditEntryModal({ entry, onClose, onUpdate }: EditEntryModalProps
     if (entry) {
       setFormData({
         date: entry.date,
+        dueDate: entry.dueDate || '',
         worldwideWork: entry.worldwideWork.toString(),
         congregation: entry.congregation.toString(),
         observations: entry.observations || '',
@@ -46,6 +48,7 @@ export function EditEntryModal({ entry, onClose, onUpdate }: EditEntryModalProps
 
     onUpdate(entry.id, entry.date, {
       date: formData.date,
+      dueDate: formData.dueDate || undefined,
       worldwideWork: parseFloat(formData.worldwideWork) || 0,
       congregation: parseFloat(formData.congregation) || 0,
       observations: formData.observations,
@@ -64,15 +67,26 @@ export function EditEntryModal({ entry, onClose, onUpdate }: EditEntryModalProps
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-6 py-6">
-            <div className="space-y-2">
-              <Label htmlFor="edit-date" className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Data</Label>
-              <Input
-                id="edit-date"
-                type="date"
-                value={formData.date}
-                onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                required
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <Label htmlFor="edit-date" className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Data do Lançamento</Label>
+                <Input
+                  id="edit-date"
+                  type="date"
+                  value={formData.date}
+                  onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-dueDate" className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Vencimento do Recibo (Opcional)</Label>
+                <Input
+                  id="edit-dueDate"
+                  type="date"
+                  value={formData.dueDate}
+                  onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })}
+                />
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">

@@ -122,6 +122,11 @@ export function LedgerTable({ entries, onDelete, onUpdate }: LedgerTableProps) {
                   <span className="font-headline font-bold text-lg text-primary capitalize">
                     {format(parseISO(entry.date), "dd/MM eeee", { locale: ptBR })}
                   </span>
+                  {entry.dueDate && (
+                    <span className="text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200 inline-block mt-1 w-max">
+                      Venc. Recibo: {format(parseISO(entry.dueDate), "dd/MM/yyyy")}
+                    </span>
+                  )}
                   {entry.observations && (
                     <span className="text-xs text-muted-foreground italic mt-1 line-clamp-2">
                       "{entry.observations}"
@@ -224,6 +229,11 @@ export function LedgerTable({ entries, onDelete, onUpdate }: LedgerTableProps) {
                 <TableCell className="font-medium whitespace-nowrap capitalize">
                   <div className="flex flex-col">
                     <span>{format(parseISO(entry.date), "dd/MM eeee", { locale: ptBR })}</span>
+                    {entry.dueDate && (
+                      <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 w-max mt-0.5">
+                        Venc. Recibo: {format(parseISO(entry.dueDate), "dd/MM/yyyy")}
+                      </span>
+                    )}
                     {entry.observations && (
                       <span className="text-[10px] text-muted-foreground font-normal italic line-clamp-1 max-w-[150px]">
                         {entry.observations}

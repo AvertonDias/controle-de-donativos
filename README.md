@@ -9,10 +9,10 @@ O **Controle de Donativos** é um aplicativo PWA (Progressive Web App) altamente
 ## 🚀 Principais Funcionalidades
 
 ### 📈 Conferência e Auditoria Financeira
-- **Registro de Donativos**: Lançamento simplificado de donativos recolhidos, permitindo a conferência ágil de recibos pelo secretário.
-- **Auditorias Trimestrais**: Ferramenta estruturada para conciliação de contas, essencial para as auditorias trimestrais obrigatórias.
-- **Gestão de Livro-Caixa**: Controle detalhado de receitas e despesas com filtros por mês, facilitando o fechamento contábil.
-- **Gráficos de Acompanhamento**: Painel visual dinâmico para acompanhamento da saúde financeira da congregação.
+- **Registro de Donativos**: Lançamento simplificado dos recibos e donativos recolhidos pelo servo das contas nas reuniões.
+- **Auditorias Trimestrais**: Ferramenta estruturada para conciliação de contas e auditorias trimestrais.
+- **Gestão de Entradas**: Controle detalhado dos donativos por reunião e mês, facilitando o fechamento contábil.
+- **Gráficos de Acompanhamento**: Painel visual dinâmico para acompanhamento da evolução dos donativos da congregação.
 
 ### 📄 Relatórios em PDF Profissionais
 - Geração automatizada de relatórios contábeis mensais e anuais detalhados via `jsPDF` e `jsPDF-AutoTable`.

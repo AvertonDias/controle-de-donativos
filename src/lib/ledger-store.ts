@@ -10,6 +10,7 @@ import { FirestorePermissionError } from '@/firebase/errors';
 export interface LedgerEntry {
   id: string;
   date: string;
+  dueDate?: string;
   worldwideWork: number;
   congregation: number;
   dailySum: number;

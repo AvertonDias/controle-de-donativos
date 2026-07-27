@@ -17,6 +17,7 @@ import { Menu, FileDown, Eye } from "lucide-react";
 import Image from "next/image";
 import { generateAndOpenMonthlyReport, generateAndShareMonthlyReport, generateAndDownloadMonthlyReport } from "@/lib/report-generator";
 import { TermsModal } from "@/components/terms-modal";
+import { checkAndTriggerReceiptReminders } from "@/lib/notification-service";
 
 export default function Home() {
   const router = useRouter();
@@ -42,6 +43,16 @@ export default function Home() {
       }
     }
   }, [user, userLoading, settings, settingsLoading, router]);
+
+  React.useEffect(() => {
+    if (isLoaded && entries.length > 0 && settings) {
+      checkAndTriggerReceiptReminders(
+        entries,
+        settings.receiptRemindersEnabled ?? true,
+        settings.reminderTime || "11:00"
+      );
+    }
+  }, [entries, isLoaded, settings]);
 
   const filteredTotals = React.useMemo(() => {
     return entries.reduce(

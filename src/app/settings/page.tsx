@@ -9,10 +9,15 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { Menu, Calendar, Save, AlertTriangle, User } from "lucide-react";
+import { Menu, Calendar, Save, AlertTriangle, User, Bell, Clock, Send, CheckCircle, XCircle } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import Image from "next/image";
+import { 
+  getNotificationPermissionStatus, 
+  requestNotificationPermission, 
+  sendReceiptNotification 
+} from "@/lib/notification-service";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -44,6 +49,9 @@ export default function SettingsPage() {
   const [selectedDays, setSelectedDays] = React.useState<number[]>([]);
   const [secretaryName, setSecretaryName] = React.useState("");
   const [accountsServantName, setAccountsServantName] = React.useState("");
+  const [receiptRemindersEnabled, setReceiptRemindersEnabled] = React.useState(true);
+  const [reminderTime, setReminderTime] = React.useState("11:00");
+  const [permissionStatus, setPermissionStatus] = React.useState<string>("default");
   const [showExitConfirm, setShowExitConfirm] = React.useState(false);
 
   const isSidebarOpen = isMobile ? openMobile : open;
@@ -52,6 +60,7 @@ export default function SettingsPage() {
     if (!userLoading && !user) {
       router.push("/login");
     }
+    setPermissionStatus(getNotificationPermissionStatus());
   }, [user, userLoading, router]);
 
   React.useEffect(() => {
@@ -59,6 +68,8 @@ export default function SettingsPage() {
       setSelectedDays(settings.meetingDays);
       setSecretaryName(settings.secretaryName || "");
       setAccountsServantName(settings.accountsServantName || "");
+      setReceiptRemindersEnabled(settings.receiptRemindersEnabled ?? true);
+      setReminderTime(settings.reminderTime || "11:00");
     }
   }, [settings]);
 
@@ -69,9 +80,11 @@ export default function SettingsPage() {
     return (
       JSON.stringify(sortedCurrentDays) !== JSON.stringify(sortedSavedDays) ||
       secretaryName !== (settings?.secretaryName || "") ||
-      accountsServantName !== (settings?.accountsServantName || "")
+      accountsServantName !== (settings?.accountsServantName || "") ||
+      receiptRemindersEnabled !== (settings?.receiptRemindersEnabled ?? true) ||
+      reminderTime !== (settings?.reminderTime || "11:00")
     );
-  }, [selectedDays, secretaryName, accountsServantName, settings]);
+  }, [selectedDays, secretaryName, accountsServantName, receiptRemindersEnabled, reminderTime, settings]);
 
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -103,6 +116,41 @@ export default function SettingsPage() {
     );
   };
 
+  const handleRequestPermission = async () => {
+    const res = await requestNotificationPermission();
+    setPermissionStatus(res);
+    if (res === 'granted') {
+      toast({
+        title: "Notificações Ativadas!",
+        description: "Você receberá lembretes automáticos dos recibos às 11:00 da manhã no dia seguinte ao vencimento.",
+      });
+    } else if (res === 'denied') {
+      toast({
+        variant: "destructive",
+        title: "Permissão Negada",
+        description: "Por favor, libere a permissão de notificações nas configurações do seu navegador para receber alertas.",
+      });
+    }
+  };
+
+  const handleTestNotification = async () => {
+    const status = getNotificationPermissionStatus();
+    if (status !== 'granted') {
+      await handleRequestPermission();
+    }
+    const success = await sendReceiptNotification(
+      "🔔 Lembrete de Teste",
+      "As notificações push para o Controle de Donativos estão funcionando corretamente!",
+      "test-notification"
+    );
+    if (success) {
+      toast({
+        title: "Notificação Enviada!",
+        description: "Confira a notificação na barra do seu sistema.",
+      });
+    }
+  };
+
   const handleSave = () => {
     if (selectedDays.length < 2) {
       toast({
@@ -116,7 +164,9 @@ export default function SettingsPage() {
     updateSettings({ 
       meetingDays: selectedDays,
       secretaryName,
-      accountsServantName
+      accountsServantName,
+      receiptRemindersEnabled,
+      reminderTime
     });
     if (typeof window !== 'undefined') {
       (window as any).__SETTINGS_DIRTY__ = false;
@@ -220,6 +270,99 @@ export default function SettingsPage() {
                   onChange={(e) => setAccountsServantName(e.target.value)} 
                   placeholder="Nome completo (opcional)"
                 />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="font-headline text-2xl text-primary flex items-center gap-2">
+                <Bell className="h-6 w-6" /> Lembretes Automáticos de Recibos
+              </CardTitle>
+              <CardDescription>
+                Configure alertas automáticos via notificação push para quando um recibo vencer. As notificações aparecem às 11:00 da manhã no dia seguinte ao vencimento.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div 
+                className={`flex items-center space-x-3 p-4 rounded-xl border transition-all cursor-pointer ${receiptRemindersEnabled ? 'bg-primary/5 border-primary/30 ring-1 ring-primary/20' : 'hover:bg-muted/30'}`}
+                onClick={() => setReceiptRemindersEnabled(!receiptRemindersEnabled)}
+              >
+                <Checkbox 
+                  id="receiptRemindersEnabled" 
+                  checked={receiptRemindersEnabled} 
+                  onCheckedChange={(checked) => setReceiptRemindersEnabled(!!checked)}
+                  className="h-5 w-5 pointer-events-none"
+                />
+                <div className="flex-1">
+                  <Label htmlFor="receiptRemindersEnabled" className="cursor-pointer font-bold text-base block">
+                    Ativar Lembretes de Vencimento
+                  </Label>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Notificar automaticamente no dia seguinte ao vencimento de um recibo.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="reminderTime" className="text-sm font-semibold flex items-center gap-1.5">
+                    <Clock className="h-4 w-4 text-primary" /> Horário da Notificação
+                  </Label>
+                  <Input 
+                    id="reminderTime" 
+                    type="time" 
+                    value={reminderTime} 
+                    onChange={(e) => setReminderTime(e.target.value)} 
+                    disabled={!receiptRemindersEnabled}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Predefinido para 11:00 da manhã no outro dia após o vencimento.
+                  </p>
+                </div>
+
+                <div className="space-y-2 flex flex-col justify-end">
+                  <Label className="text-sm font-semibold">Status de Permissão no Navegador</Label>
+                  <div className="flex items-center gap-2 p-2.5 rounded-md bg-muted/40 border text-sm">
+                    {permissionStatus === 'granted' ? (
+                      <>
+                        <CheckCircle className="h-4 w-4 text-emerald-600" />
+                        <span className="font-medium text-emerald-800">Permissão Concedida</span>
+                      </>
+                    ) : permissionStatus === 'denied' ? (
+                      <>
+                        <XCircle className="h-4 w-4 text-destructive" />
+                        <span className="font-medium text-destructive">Bloqueado no Navegador</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle className="h-4 w-4 text-amber-600" />
+                        <span className="font-medium text-amber-800">Pendente de Autorização</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-2 flex flex-wrap gap-3">
+                {permissionStatus !== 'granted' && (
+                  <Button 
+                    type="button" 
+                    variant="outline" 
+                    onClick={handleRequestPermission}
+                    className="border-primary/40 hover:bg-primary/5 text-primary"
+                  >
+                    <Bell className="h-4 w-4 mr-2" /> Permitir Notificações
+                  </Button>
+                )}
+                <Button 
+                  type="button" 
+                  variant="secondary" 
+                  onClick={handleTestNotification}
+                  disabled={!receiptRemindersEnabled}
+                >
+                  <Send className="h-4 w-4 mr-2" /> Testar Notificação Push
+                </Button>
               </div>
             </CardContent>
           </Card>

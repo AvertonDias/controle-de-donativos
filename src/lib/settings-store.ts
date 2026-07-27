@@ -13,6 +13,8 @@ export interface UserSettings {
   accountsServantName: string;
   acceptedTermsAt?: string;
   acceptedTermsVersion?: string;
+  receiptRemindersEnabled?: boolean;
+  reminderTime?: string; // Horário da notificação (Padrão "11:00")
 }
 
 const DEFAULT_SETTINGS: UserSettings = {
@@ -21,6 +23,8 @@ const DEFAULT_SETTINGS: UserSettings = {
   accountsServantName: "",
   acceptedTermsAt: "",
   acceptedTermsVersion: "",
+  receiptRemindersEnabled: true,
+  reminderTime: "11:00",
 };
 
 export function useUserSettings(userId: string | undefined) {
