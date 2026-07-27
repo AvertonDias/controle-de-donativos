@@ -150,10 +150,11 @@ export default function SettingsPage() {
     }
     
     if (status === 'granted') {
+      const timeStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       const success = await sendReceiptNotification(
         "🔔 Lembrete de Teste - Controle de Donativos",
-        "As notificações push estão ativas e funcionando! Você receberá lembretes automáticos às 11:00 no dia seguinte ao vencimento dos recibos.",
-        "test-notification"
+        `As notificações push estão ativas e funcionando! (${timeStr})`,
+        `test-notification-${Date.now()}`
       );
       if (success) {
         toast({

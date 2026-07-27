@@ -74,6 +74,7 @@ export async function sendReceiptNotification(title: string, body: string, tag?:
     badge: iconUrl,
     image: iconUrl,
     tag: tag || 'receipt-reminder',
+    renotify: true,
     vibrate: [200, 100, 200],
     data: { url: '/' },
   };
