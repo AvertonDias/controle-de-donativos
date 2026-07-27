@@ -66,13 +66,14 @@ export async function sendReceiptNotification(title: string, body: string, tag?:
     return false;
   }
 
-  const iconUrl = typeof window !== 'undefined' ? `${window.location.origin}/Icon.png` : '/Icon.png';
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const iconUrl = origin ? `${origin}/Icon.png` : '/Icon.png';
+  const badgeUrl = origin ? `${origin}/badge-monochrome.svg` : '/badge-monochrome.svg';
 
   const options: any = {
     body,
     icon: iconUrl,
-    badge: iconUrl,
-    image: iconUrl,
+    badge: badgeUrl,
     tag: tag || 'receipt-reminder',
     renotify: true,
     vibrate: [200, 100, 200],

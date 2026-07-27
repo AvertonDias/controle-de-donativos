@@ -79,7 +79,7 @@ export function AddEntryModal({ onAdd }: AddEntryModalProps) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button className="rounded-full h-14 w-14 shadow-lg fixed bottom-8 right-8 bg-primary hover:bg-accent transition-all">
+        <Button id="add-entry-btn" className="rounded-full h-14 w-14 shadow-lg fixed bottom-8 right-8 bg-primary hover:bg-accent transition-all z-40">
           <Plus className="h-6 w-6" />
         </Button>
       </DialogTrigger>

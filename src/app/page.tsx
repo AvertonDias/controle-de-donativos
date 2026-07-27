@@ -18,6 +18,7 @@ import Image from "next/image";
 import { generateAndOpenMonthlyReport, generateAndShareMonthlyReport, generateAndDownloadMonthlyReport } from "@/lib/report-generator";
 import { TermsModal } from "@/components/terms-modal";
 import { checkAndTriggerReceiptReminders, requestNotificationPermission, getNotificationPermissionStatus } from "@/lib/notification-service";
+import { DashboardTour, QuickTourButton } from "@/components/dashboard-tour";
 
 export default function Home() {
   const router = useRouter();
@@ -26,6 +27,7 @@ export default function Home() {
   const [mounted, setMounted] = React.useState(false);
   const [isGenerating, setIsGenerating] = React.useState(false);
   const [isSharing, setIsSharing] = React.useState(false);
+  const [isTourOpen, setIsTourOpen] = React.useState(false);
   
   React.useEffect(() => {
     setMounted(true);
@@ -112,24 +114,28 @@ export default function Home() {
   return (
     <div className="min-h-screen pb-24 bg-background">
       <header className="fixed top-0 left-0 right-0 bg-white border-b z-[60] shadow-sm">
-        <div className="px-4 h-16 flex items-center justify-start gap-4">
-          <SidebarTrigger className="text-primary hover:bg-primary/5">
-            <Menu className="h-6 w-6" />
-          </SidebarTrigger>
-          <div className="flex items-center gap-2">
-            <div className="relative h-8 w-8 overflow-hidden rounded-lg">
-              <Image 
-                src="/Icon.png" 
-                alt="Logo" 
-                fill 
-                sizes="32px"
-                className="object-cover"
-              />
+        <div className="px-4 h-16 flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <SidebarTrigger className="text-primary hover:bg-primary/5">
+              <Menu className="h-6 w-6" />
+            </SidebarTrigger>
+            <div className="flex items-center gap-2">
+              <div className="relative h-8 w-8 overflow-hidden rounded-lg">
+                <Image 
+                  src="/Icon.png" 
+                  alt="Logo" 
+                  fill 
+                  sizes="32px"
+                  className="object-cover"
+                />
+              </div>
+              <h1 className="text-xl sm:text-2xl font-headline font-bold text-primary tracking-tight">
+                Controle de Donativos
+              </h1>
             </div>
-            <h1 className="text-xl sm:text-2xl font-headline font-bold text-primary tracking-tight">
-              Controle de Donativos
-            </h1>
           </div>
+
+          <QuickTourButton onClick={() => setIsTourOpen(true)} />
         </div>
       </header>
 
@@ -167,7 +173,7 @@ export default function Home() {
           </div>
         </div>
 
-        <section>
+        <section id="summary-cards-container" className="transition-all rounded-2xl">
           <SummaryCards totals={filteredTotals} />
         </section>
 
@@ -205,6 +211,8 @@ export default function Home() {
       <AddEntryModal onAdd={addEntry} />
       
       <TermsModal userId={user.uid} />
+
+      <DashboardTour open={isTourOpen} onOpenChange={setIsTourOpen} />
       
       <footer className="mt-12 py-8 border-t text-center text-muted-foreground text-xs px-4">
         <p suppressHydrationWarning>© {new Date().getFullYear()} Controle de Donativos • Transparência e propósito na gestão financeira.</p>

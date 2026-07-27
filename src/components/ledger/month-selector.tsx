@@ -37,7 +37,7 @@ export function MonthSelector({ currentDate, onChange }: MonthSelectorProps) {
   };
 
   return (
-    <div className="flex items-center gap-2 mb-6">
+    <div id="month-selector-container" className="flex items-center gap-2 mb-6">
       <div className="flex items-center bg-white p-1 rounded-xl border shadow-sm">
         <Button 
           variant="ghost" 
