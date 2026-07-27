@@ -116,37 +116,62 @@ export default function SettingsPage() {
     );
   };
 
-  const handleRequestPermission = async () => {
-    const res = await requestNotificationPermission();
-    setPermissionStatus(res);
-    if (res === 'granted') {
+  const handleToggleNotifications = async () => {
+    if (receiptRemindersEnabled) {
+      setReceiptRemindersEnabled(false);
       toast({
-        title: "Notificações Ativadas!",
-        description: "Você receberá lembretes automáticos dos recibos às 11:00 da manhã no dia seguinte ao vencimento.",
+        title: "Notificações Desativadas",
+        description: "Os lembretes automáticos de recibos foram desativados.",
       });
-    } else if (res === 'denied') {
-      toast({
-        variant: "destructive",
-        title: "Permissão Negada",
-        description: "Por favor, libere a permissão de notificações nas configurações do seu navegador para receber alertas.",
-      });
+    } else {
+      setReceiptRemindersEnabled(true);
+      const res = await requestNotificationPermission();
+      setPermissionStatus(res);
+      if (res === 'granted') {
+        toast({
+          title: "Notificações Ativadas!",
+          description: "Você receberá lembretes automáticos dos recibos no horário configurado no dia seguinte ao vencimento.",
+        });
+      } else if (res === 'denied') {
+        toast({
+          variant: "destructive",
+          title: "Permissão Bloqueada no Navegador",
+          description: "Ativamos os lembretes no app, mas por favor autorize notificações nas configurações do seu navegador.",
+        });
+      }
     }
   };
 
   const handleTestNotification = async () => {
-    const status = getNotificationPermissionStatus();
+    let status = getNotificationPermissionStatus();
     if (status !== 'granted') {
-      await handleRequestPermission();
+      status = await requestNotificationPermission();
+      setPermissionStatus(status);
     }
-    const success = await sendReceiptNotification(
-      "🔔 Lembrete de Teste",
-      "As notificações push para o Controle de Donativos estão funcionando corretamente!",
-      "test-notification"
-    );
-    if (success) {
+    
+    if (status === 'granted') {
+      const success = await sendReceiptNotification(
+        "🔔 Lembrete de Teste - Controle de Donativos",
+        "As notificações push estão ativas e funcionando! Você receberá lembretes automáticos às 11:00 no dia seguinte ao vencimento dos recibos.",
+        "test-notification"
+      );
+      if (success) {
+        toast({
+          title: "Notificação de Teste Enviada!",
+          description: "Confira a notificação com a logo do app na central de notificações do seu sistema.",
+        });
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Erro ao enviar notificação",
+          description: "Não foi possível disparar a notificação. Verifique se as notificações do sistema/navegador estão ativas.",
+        });
+      }
+    } else {
       toast({
-        title: "Notificação Enviada!",
-        description: "Confira a notificação na barra do seu sistema.",
+        variant: "destructive",
+        title: "Permissão Negada",
+        description: "É necessário autorizar as notificações no seu navegador para receber os alertas.",
       });
     }
   };
@@ -345,21 +370,21 @@ export default function SettingsPage() {
               </div>
 
               <div className="pt-2 flex flex-wrap gap-3">
-                {permissionStatus !== 'granted' && (
-                  <Button 
-                    type="button" 
-                    variant="outline" 
-                    onClick={handleRequestPermission}
-                    className="border-primary/40 hover:bg-primary/5 text-primary"
-                  >
-                    <Bell className="h-4 w-4 mr-2" /> Permitir Notificações
-                  </Button>
-                )}
+                <Button 
+                  type="button" 
+                  variant={receiptRemindersEnabled ? "outline" : "default"} 
+                  onClick={handleToggleNotifications}
+                  className={receiptRemindersEnabled ? "border-amber-500/50 hover:bg-amber-500/10 text-amber-800 font-medium" : "bg-primary text-primary-foreground hover:bg-primary/90 font-medium"}
+                >
+                  <Bell className="h-4 w-4 mr-2" />
+                  {receiptRemindersEnabled ? "Desativar Notificações" : "Ativar Notificações"}
+                </Button>
+
                 <Button 
                   type="button" 
                   variant="secondary" 
                   onClick={handleTestNotification}
-                  disabled={!receiptRemindersEnabled}
+                  className="bg-primary/10 hover:bg-primary/20 text-primary font-semibold"
                 >
                   <Send className="h-4 w-4 mr-2" /> Testar Notificação Push
                 </Button>

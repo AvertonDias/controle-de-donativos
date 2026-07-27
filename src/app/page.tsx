@@ -17,7 +17,7 @@ import { Menu, FileDown, Eye } from "lucide-react";
 import Image from "next/image";
 import { generateAndOpenMonthlyReport, generateAndShareMonthlyReport, generateAndDownloadMonthlyReport } from "@/lib/report-generator";
 import { TermsModal } from "@/components/terms-modal";
-import { checkAndTriggerReceiptReminders } from "@/lib/notification-service";
+import { checkAndTriggerReceiptReminders, requestNotificationPermission, getNotificationPermissionStatus } from "@/lib/notification-service";
 
 export default function Home() {
   const router = useRouter();
@@ -29,6 +29,8 @@ export default function Home() {
   
   React.useEffect(() => {
     setMounted(true);
+    // Solicita permissão de notificações imediatamente ao carregar o app
+    requestNotificationPermission();
   }, []);
 
   const { entries, addEntry, updateEntry, deleteEntry, isLoaded } = useLedger(selectedMonth, user?.uid);
