@@ -32,7 +32,7 @@ self.addEventListener('push', (event) => {
 
   const origin = self.location ? self.location.origin : '';
   const iconUrl = origin ? `${origin}/Icon.png` : '/Icon.png';
-  const badgeUrl = origin ? `${origin}/badge-monochrome.svg` : '/badge-monochrome.svg';
+  const badgeUrl = origin ? `${origin}/controne%20de%20donativos%20pb.png` : '/controne%20de%20donativos%20pb.png';
 
   const options = {
     body: data.body || 'Confira os recibos no Controle de Donativos.',
@@ -80,7 +80,7 @@ self.addEventListener('message', (event) => {
     const { title, options } = event.data;
     const origin = self.location ? self.location.origin : '';
     const iconUrl = origin ? `${origin}/Icon.png` : '/Icon.png';
-    const badgeUrl = origin ? `${origin}/badge-monochrome.svg` : '/badge-monochrome.svg';
+    const badgeUrl = origin ? `${origin}/controne%20de%20donativos%20pb.png` : '/controne%20de%20donativos%20pb.png';
 
     self.registration.showNotification(title, {
       icon: iconUrl,

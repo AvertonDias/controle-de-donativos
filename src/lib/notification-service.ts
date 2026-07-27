@@ -68,7 +68,7 @@ export async function sendReceiptNotification(title: string, body: string, tag?:
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const iconUrl = origin ? `${origin}/Icon.png` : '/Icon.png';
-  const badgeUrl = origin ? `${origin}/badge-monochrome.svg` : '/badge-monochrome.svg';
+  const badgeUrl = origin ? `${origin}/controne%20de%20donativos%20pb.png` : '/controne%20de%20donativos%20pb.png';
 
   const options: any = {
     body,
