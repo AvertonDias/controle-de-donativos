@@ -18,6 +18,16 @@ export interface LedgerEntry {
   createdAt?: any;
 }
 
+function sanitizeData<T extends Record<string, any>>(obj: T): T {
+  const cleaned: Record<string, any> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (value !== undefined) {
+      cleaned[key] = value;
+    }
+  }
+  return cleaned as T;
+}
+
 export function useLedger(selectedDate: Date, userId: string | undefined) {
   const firestore = useFirestore();
 
@@ -40,11 +50,11 @@ export function useLedger(selectedDate: Date, userId: string | undefined) {
 
     const [eYear, eMonth] = entry.date.split('-');
     const dailySum = (entry.worldwideWork || 0) + (entry.congregation || 0);
-    const donationData = {
+    const donationData = sanitizeData({
       ...entry,
       dailySum,
       createdAt: serverTimestamp(),
-    };
+    });
 
     const targetCollection = collection(firestore, 'users', userId, 'donations', eYear, 'months', eMonth, 'entries');
     
@@ -66,10 +76,10 @@ export function useLedger(selectedDate: Date, userId: string | undefined) {
     const [newYear, newMonth] = entry.date.split('-');
     
     const dailySum = (entry.worldwideWork || 0) + (entry.congregation || 0);
-    const donationData = {
+    const donationData = sanitizeData({
       ...entry,
       dailySum,
-    };
+    });
 
     // Se a data mudou de mês ou ano, precisamos mover o registro para a subcoleção correta
     if (oldYear !== newYear || oldMonth !== newMonth) {

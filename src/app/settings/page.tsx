@@ -130,7 +130,7 @@ export default function SettingsPage() {
       if (res === 'granted') {
         toast({
           title: "Notificações Ativadas!",
-          description: "Você receberá lembretes automáticos dos recibos no horário configurado no dia seguinte ao vencimento.",
+          description: "Você receberá lembretes automáticos dos recibos no horário configurado no dia seguinte ao lançamento.",
         });
       } else if (res === 'denied') {
         toast({

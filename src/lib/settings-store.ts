@@ -27,6 +27,16 @@ const DEFAULT_SETTINGS: UserSettings = {
   reminderTime: "11:00",
 };
 
+function sanitizeData<T extends Record<string, any>>(obj: T): T {
+  const cleaned: Record<string, any> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (value !== undefined) {
+      cleaned[key] = value;
+    }
+  }
+  return cleaned as T;
+}
+
 export function useUserSettings(userId: string | undefined) {
   const firestore = useFirestore();
 
@@ -42,7 +52,7 @@ export function useUserSettings(userId: string | undefined) {
   const updateSettings = (newSettings: Partial<UserSettings>) => {
     if (!settingsRef) return;
 
-    const data = { ...settings, ...newSettings };
+    const data = sanitizeData({ ...settings, ...newSettings });
     
     setDoc(settingsRef, data, { merge: true })
       .catch(async (error) => {

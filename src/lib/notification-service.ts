@@ -137,39 +137,38 @@ export function checkAndTriggerReceiptReminders(
   const notifiedIds = getNotifiedIds();
 
   entries.forEach((entry) => {
-    // Usar dueDate se definido, ou a própria data do registro
-    const baseDateStr = entry.dueDate || entry.date;
+    const baseDateStr = entry.date;
     if (!baseDateStr) return;
 
     // A data base é no formato YYYY-MM-DD (ex: 2026-07-28)
     const [year, month, day] = baseDateStr.split('-').map(Number);
     if (!year || !month || !day) return;
 
-    // O dia seguinte ao vencimento às 11:00 AM
-    const nextDay11AM = new Date(year, month - 1, day + 1, targetHour || 11, targetMinute || 0, 0);
+    // O dia seguinte ao lançamento no horário configurado
+    const nextDayTargetTime = new Date(year, month - 1, day + 1, targetHour || 11, targetMinute || 0, 0);
 
     const receiptKey = `${entry.id}_${baseDateStr}`;
     if (notifiedIds.includes(receiptKey)) return;
 
-    const timeDiffMs = nextDay11AM.getTime() - now.getTime();
+    const timeDiffMs = nextDayTargetTime.getTime() - now.getTime();
 
-    // Se já passou do dia seguinte às 11:00 AM, mas está dentro dos últimos 7 dias
+    // Se já passou do dia seguinte ao lançamento, mas está dentro dos últimos 7 dias
     const maxPastMs = 7 * 24 * 60 * 60 * 1000;
     if (timeDiffMs <= 0 && Math.abs(timeDiffMs) <= maxPastMs) {
       const formattedDate = `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
       sendReceiptNotification(
-        "🔔 Lembrete de Recibo Vencido",
-        `O recibo/lançamento do dia ${formattedDate} venceu ontem. Confira as pendências no Controle de Donativos.`,
+        "🔔 Lembrete de Recibo",
+        `Lembrete referente ao lançamento do dia ${formattedDate}. Confira no Controle de Donativos.`,
         `receipt-${entry.id}`
       );
       markAsNotified(receiptKey);
     } else if (timeDiffMs > 0 && timeDiffMs <= 24 * 60 * 60 * 1000) {
-      // Se falta menos de 24 horas para o horário das 11:00 AM do dia seguinte, agendamos um timer local
+      // Se falta menos de 24 horas para o horário do dia seguinte, agendamos um timer local
       setTimeout(() => {
         const formattedDate = `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
         sendReceiptNotification(
-          "🔔 Lembrete de Recibo Vencido",
-          `O recibo/lançamento do dia ${formattedDate} venceu ontem. Confira as pendências no Controle de Donativos.`,
+          "🔔 Lembrete de Recibo",
+          `Lembrete referente ao lançamento do dia ${formattedDate}. Confira no Controle de Donativos.`,
           `receipt-${entry.id}`
         );
         markAsNotified(receiptKey);

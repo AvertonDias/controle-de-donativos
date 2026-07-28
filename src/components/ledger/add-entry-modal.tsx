@@ -17,14 +17,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { Plus } from "lucide-react";
 
 interface AddEntryModalProps {
-  onAdd: (entry: { date: string; dueDate?: string; worldwideWork: number; congregation: number; observations: string }) => void;
+  onAdd: (entry: { date: string; worldwideWork: number; congregation: number; observations: string }) => void;
 }
 
 export function AddEntryModal({ onAdd }: AddEntryModalProps) {
   const [open, setOpen] = useState(false);
   const [formData, setFormData] = useState({
     date: '',
-    dueDate: '',
     worldwideWork: '',
     congregation: '',
     observations: '',
@@ -51,7 +50,6 @@ export function AddEntryModal({ onAdd }: AddEntryModalProps) {
     e.preventDefault();
     onAdd({
       date: formData.date,
-      dueDate: formData.dueDate || undefined,
       worldwideWork: parseFloat(formData.worldwideWork) || 0,
       congregation: parseFloat(formData.congregation) || 0,
       observations: formData.observations,
@@ -68,7 +66,6 @@ export function AddEntryModal({ onAdd }: AddEntryModalProps) {
 
     setFormData({
       date: today,
-      dueDate: '',
       worldwideWork: '',
       congregation: '',
       observations: '',
@@ -92,26 +89,15 @@ export function AddEntryModal({ onAdd }: AddEntryModalProps) {
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-6 py-6">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="date" className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Data do Lançamento</Label>
-                <Input
-                  id="date"
-                  type="date"
-                  value={formData.date}
-                  onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                  required
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="dueDate" className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Vencimento do Recibo (Opcional)</Label>
-                <Input
-                  id="dueDate"
-                  type="date"
-                  value={formData.dueDate}
-                  onChange={(e) => setFormData({ ...formData, dueDate: e.target.value })}
-                />
-              </div>
+            <div className="space-y-2">
+              <Label htmlFor="date" className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Data do Lançamento</Label>
+              <Input
+                id="date"
+                type="date"
+                value={formData.date}
+                onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                required
+              />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
@@ -135,6 +121,17 @@ export function AddEntryModal({ onAdd }: AddEntryModalProps) {
                   value={formData.congregation}
                   onChange={(e) => setFormData({ ...formData, congregation: e.target.value })}
                 />
+              </div>
+            </div>
+
+            {/* Campo de Total calculado */}
+            <div className="space-y-2">
+              <Label className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Total do Lançamento</Label>
+              <div className="p-3.5 bg-primary/5 rounded-xl border border-primary/20 flex items-center justify-between">
+                <span className="text-xs font-semibold text-muted-foreground">Soma (Obra Mundial + Congregação)</span>
+                <span className="text-xl font-bold font-headline text-primary">
+                  {((parseFloat(formData.worldwideWork) || 0) + (parseFloat(formData.congregation) || 0)).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                </span>
               </div>
             </div>
             <div className="space-y-2">
