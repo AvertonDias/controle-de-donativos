@@ -49,11 +49,12 @@ export default function Home() {
   }, [user, userLoading, settings, settingsLoading, router]);
 
   React.useEffect(() => {
-    if (isLoaded && entries.length > 0 && settings) {
+    if (isLoaded && settings) {
       checkAndTriggerReceiptReminders(
         entries,
         settings.receiptRemindersEnabled ?? true,
-        settings.reminderTime || "11:00"
+        settings.reminderTime || "11:00",
+        settings.meetingDays || [4, 6]
       );
     }
   }, [entries, isLoaded, settings]);

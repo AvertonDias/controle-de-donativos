@@ -121,58 +121,73 @@ function markAsNotified(id: string) {
 }
 
 /**
- * Verifica registros de recibos/donativos e agenda ou dispara
- * notificação push para as 11:00 da manhã no dia seguinte ao vencimento.
+ * Verifica se em dias de reunião recentes houve algum recibo/donativo registrado.
+ * Se em algum dia de reunião nenhum recibo tiver sido marcado, no dia SEGUINTE à reunião 
+ * (no horário configurado, ex: 11:00 AM) envia a notificação de lembrete.
  */
 export function checkAndTriggerReceiptReminders(
   entries: LedgerEntry[],
   remindersEnabled: boolean = true,
-  reminderTimeStr: string = "11:00"
+  reminderTimeStr: string = "11:00",
+  meetingDays: number[] = [4, 6]
 ) {
   if (typeof window === 'undefined' || !remindersEnabled) return;
   if (getNotificationPermissionStatus() !== 'granted') return;
 
-  const [targetHour, targetMinute] = reminderTimeStr.split(':').map(Number);
+  const [targetHour, targetMinute] = (reminderTimeStr || "11:00").split(':').map(Number);
   const now = new Date();
   const notifiedIds = getNotifiedIds();
 
-  entries.forEach((entry) => {
-    const baseDateStr = entry.date;
-    if (!baseDateStr) return;
+  // Verifica os dias recentes (de 1 a 4 dias atrás) para ver se algum era dia de reunião
+  for (let offset = 1; offset <= 4; offset++) {
+    const meetingDate = new Date(now);
+    meetingDate.setDate(now.getDate() - offset);
 
-    // A data base é no formato YYYY-MM-DD (ex: 2026-07-28)
-    const [year, month, day] = baseDateStr.split('-').map(Number);
-    if (!year || !month || !day) return;
+    const dayOfWeek = meetingDate.getDay(); // 0 = Dom, 1 = Seg, ..., 6 = Sáb
+    if (!meetingDays.includes(dayOfWeek)) continue; // Não foi dia de reunião
 
-    // O dia seguinte ao lançamento no horário configurado
-    const nextDayTargetTime = new Date(year, month - 1, day + 1, targetHour || 11, targetMinute || 0, 0);
+    const year = meetingDate.getFullYear();
+    const month = String(meetingDate.getMonth() + 1).padStart(2, '0');
+    const day = String(meetingDate.getDate()).padStart(2, '0');
+    const dateStr = `${year}-${month}-${day}`;
 
-    const receiptKey = `${entry.id}_${baseDateStr}`;
-    if (notifiedIds.includes(receiptKey)) return;
+    // Verifica se já existe algum lançamento cadastrado nessa data de reunião
+    const hasEntryForDate = entries.some(e => e.date === dateStr);
+    if (hasEntryForDate) continue; // Já foi lançado um recibo para este dia de reunião
+
+    const reminderKey = `meeting_no_receipt_${dateStr}`;
+    if (notifiedIds.includes(reminderKey)) continue; // Já notificado para este dia de reunião
+
+    // A notificação deve ocorrer no DIA SEGUINTE à reunião (meetingDate + 1 dia) no horário configurado
+    const nextDayTargetTime = new Date(year, meetingDate.getMonth(), meetingDate.getDate() + 1, targetHour || 11, targetMinute || 0, 0);
 
     const timeDiffMs = nextDayTargetTime.getTime() - now.getTime();
 
-    // Se já passou do dia seguinte ao lançamento, mas está dentro dos últimos 7 dias
-    const maxPastMs = 7 * 24 * 60 * 60 * 1000;
-    if (timeDiffMs <= 0 && Math.abs(timeDiffMs) <= maxPastMs) {
-      const formattedDate = `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
-      sendReceiptNotification(
-        "🔔 Lembrete de Recibo",
-        `Lembrete referente ao lançamento do dia ${formattedDate}. Confira no Controle de Donativos.`,
-        `receipt-${entry.id}`
-      );
-      markAsNotified(receiptKey);
+    // Se já chegou o dia seguinte à reunião e o horário de notificação já passou (ou é agora)
+    if (timeDiffMs <= 0) {
+      // Notifica se ainda estiver dentro do limite de tempo razoável (últimos 7 dias)
+      const maxPastMs = 7 * 24 * 60 * 60 * 1000;
+      if (Math.abs(timeDiffMs) <= maxPastMs) {
+        const formattedDate = `${day}/${month}/${year}`;
+        const title = "🔔 Lembrete de Recibo de Reunião";
+        const body = `Ontem foi dia de reunião (${formattedDate}) e nenhum recibo/donativo foi marcado. Lembre-se de conferir no Controle de Donativos!`;
+
+        sendReceiptNotification(title, body, `meeting-${dateStr}`);
+        markAsNotified(reminderKey);
+      }
     } else if (timeDiffMs > 0 && timeDiffMs <= 24 * 60 * 60 * 1000) {
-      // Se falta menos de 24 horas para o horário do dia seguinte, agendamos um timer local
+      // Se estamos no dia seguinte à reunião e falta poucas horas para o horário configurado, agendamos o timer
       setTimeout(() => {
-        const formattedDate = `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}/${year}`;
-        sendReceiptNotification(
-          "🔔 Lembrete de Recibo",
-          `Lembrete referente ao lançamento do dia ${formattedDate}. Confira no Controle de Donativos.`,
-          `receipt-${entry.id}`
-        );
-        markAsNotified(receiptKey);
+        const recheckNotified = getNotifiedIds();
+        if (recheckNotified.includes(reminderKey)) return;
+
+        const formattedDate = `${day}/${month}/${year}`;
+        const title = "🔔 Lembrete de Recibo de Reunião";
+        const body = `Ontem foi dia de reunião (${formattedDate}) e nenhum recibo/donativo foi marcado. Lembre-se de conferir no Controle de Donativos!`;
+
+        sendReceiptNotification(title, body, `meeting-${dateStr}`);
+        markAsNotified(reminderKey);
       }, timeDiffMs);
     }
-  });
+  }
 }

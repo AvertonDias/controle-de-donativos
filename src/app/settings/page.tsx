@@ -303,10 +303,10 @@ export default function SettingsPage() {
           <Card>
             <CardHeader>
               <CardTitle className="font-headline text-2xl text-primary flex items-center gap-2">
-                <Bell className="h-6 w-6" /> Lembretes Automáticos de Recibos
+                <Bell className="h-6 w-6" /> Lembretes em Dias de Reunião
               </CardTitle>
               <CardDescription>
-                Configure alertas automáticos via notificação push para quando um recibo vencer. As notificações aparecem às 11:00 da manhã no dia seguinte ao vencimento.
+                Configure alertas automáticos via notificação push para lembrá-lo no dia seguinte à reunião caso nenhum recibo/donativo tenha sido registrado.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-6">
@@ -322,10 +322,10 @@ export default function SettingsPage() {
                 />
                 <div className="flex-1">
                   <Label htmlFor="receiptRemindersEnabled" className="cursor-pointer font-bold text-base block">
-                    Ativar Lembretes de Vencimento
+                    Ativar Lembretes de Dias de Reunião
                   </Label>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Notificar automaticamente no dia seguinte ao vencimento de um recibo.
+                    Notificar no dia seguinte à reunião caso nenhum recibo de donativo tenha sido marcado.
                   </p>
                 </div>
               </div>
@@ -333,7 +333,7 @@ export default function SettingsPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="reminderTime" className="text-sm font-semibold flex items-center gap-1.5">
-                    <Clock className="h-4 w-4 text-primary" /> Horário da Notificação
+                    <Clock className="h-4 w-4 text-primary" /> Horário da Notificação (No dia seguinte)
                   </Label>
                   <Input 
                     id="reminderTime" 
@@ -343,7 +343,7 @@ export default function SettingsPage() {
                     disabled={!receiptRemindersEnabled}
                   />
                   <p className="text-[11px] text-muted-foreground">
-                    Predefinido para 11:00 da manhã no outro dia após o vencimento.
+                    Horário em que o alerta será emitido no dia seguinte à reunião se nenhum recibo for lançado.
                   </p>
                 </div>
 
