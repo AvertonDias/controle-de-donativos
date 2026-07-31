@@ -168,9 +168,17 @@ export function checkAndTriggerReceiptReminders(
       // Notifica se ainda estiver dentro do limite de tempo razoável (últimos 7 dias)
       const maxPastMs = 7 * 24 * 60 * 60 * 1000;
       if (Math.abs(timeDiffMs) <= maxPastMs) {
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const meetingDay = new Date(meetingDate.getFullYear(), meetingDate.getMonth(), meetingDate.getDate());
+        const diffDays = Math.round((today.getTime() - meetingDay.getTime()) / (1000 * 60 * 60 * 24));
+
         const formattedDate = `${day}/${month}/${year}`;
-        const title = "🔔 Lembrete de Recibo de Reunião";
-        const body = `Ontem foi dia de reunião (${formattedDate}) e nenhum recibo/donativo foi marcado. Lembre-se de conferir no Controle de Donativos!`;
+        const dateContext = diffDays <= 1 
+          ? `da reunião de ontem (${formattedDate})` 
+          : `da reunião do dia ${formattedDate}`;
+
+        const title = "🔔 Recibo Pendente de Lançamento";
+        const body = `Você tem recibos pendentes referentes à reunião de ${diffDays <= 1 ? `ontem (${formattedDate})` : `dia ${formattedDate}`}. Por favor, verifique o Controle de Donativos.`;
 
         sendReceiptNotification(title, body, `meeting-${dateStr}`);
         markAsNotified(reminderKey);
@@ -181,9 +189,13 @@ export function checkAndTriggerReceiptReminders(
         const recheckNotified = getNotifiedIds();
         if (recheckNotified.includes(reminderKey)) return;
 
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const meetingDay = new Date(meetingDate.getFullYear(), meetingDate.getMonth(), meetingDate.getDate());
+        const diffDays = Math.round((today.getTime() - meetingDay.getTime()) / (1000 * 60 * 60 * 24));
+
         const formattedDate = `${day}/${month}/${year}`;
-        const title = "🔔 Lembrete de Recibo de Reunião";
-        const body = `Ontem foi dia de reunião (${formattedDate}) e nenhum recibo/donativo foi marcado. Lembre-se de conferir no Controle de Donativos!`;
+        const title = "🔔 Recibo Pendente de Lançamento";
+        const body = `Você tem recibos pendentes referentes à reunião de ${diffDays <= 1 ? `ontem (${formattedDate})` : `dia ${formattedDate}`}. Por favor, verifique o Controle de Donativos.`;
 
         sendReceiptNotification(title, body, `meeting-${dateStr}`);
         markAsNotified(reminderKey);
