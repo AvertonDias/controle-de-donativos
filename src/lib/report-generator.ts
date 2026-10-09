@@ -66,7 +66,9 @@ function buildMonthlyReportPdf(entries: LedgerEntry[], selectedMonth: Date, sett
       `R$ ${entry.worldwideWork.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
       `R$ ${entry.congregation.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
       `R$ ${entry.dailySum.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
-      entry.observations || '-'
+      entry.status === 'pending' 
+        ? `${entry.observations ? `${entry.observations} ` : ''}[Pendente de aprovação]`
+        : (entry.observations || '-')
     ]);
 
   (doc as any).autoTable({

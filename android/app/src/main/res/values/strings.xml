@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Controle de Donativos</string>
+    <string name="title_activity_main">Controle de Donativos</string>
+    <string name="package_name">com.controledonativos.app</string>
+    <string name="custom_url_scheme">com.controledonativos.app</string>
+</resources>

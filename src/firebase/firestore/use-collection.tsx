@@ -34,13 +34,18 @@ export function useCollection<T = DocumentData>(query: Query<T> | null) {
         setData(docs);
         setLoading(false);
       },
-      async (serverError) => {
-        const permissionError = new FirestorePermissionError({
-          path: (query as any).path || 'unknown',
-          operation: 'list',
-        });
-        errorEmitter.emit('permission-error', permissionError);
-        setError(permissionError);
+      async (serverError: any) => {
+        if (serverError?.code === 'permission-denied') {
+          const permissionError = new FirestorePermissionError({
+            path: (query as any).path || 'unknown',
+            operation: 'list',
+          });
+          errorEmitter.emit('permission-error', permissionError);
+          setError(permissionError);
+        } else {
+          console.warn("Aviso ao listar coleção:", serverError);
+          setError(serverError);
+        }
         setLoading(false);
       }
     );

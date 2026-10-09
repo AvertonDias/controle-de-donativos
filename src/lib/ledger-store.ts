@@ -16,6 +16,11 @@ export interface LedgerEntry {
   dailySum: number;
   observations?: string;
   createdAt?: any;
+  status?: 'pending' | 'confirmed';
+  createdByRole?: 'secretary' | 'accounts_servant';
+  createdByName?: string;
+  confirmedAt?: string;
+  confirmedBy?: string;
 }
 
 function sanitizeData<T extends Record<string, any>>(obj: T): T {
@@ -116,11 +121,35 @@ export function useLedger(selectedDate: Date, userId: string | undefined) {
       });
   };
 
+  const confirmEntry = (id: string, date: string, confirmedByName?: string) => {
+    if (!firestore || !userId) return;
+
+    const [y, m] = date.split('-');
+    const docRef = doc(firestore, 'users', userId, 'donations', y, 'months', m, 'entries', id);
+
+    const updateData = sanitizeData({
+      status: 'confirmed',
+      confirmedAt: new Date().toISOString(),
+      confirmedBy: confirmedByName || 'Secretário',
+    });
+
+    updateDoc(docRef, updateData)
+      .catch(async (error) => {
+        const permissionError = new FirestorePermissionError({
+          path: docRef.path,
+          operation: 'update',
+          requestResourceData: updateData,
+        });
+        errorEmitter.emit('permission-error', permissionError);
+      });
+  };
+
   return { 
     entries: entries || [], 
     addEntry, 
     updateEntry,
     deleteEntry, 
+    confirmEntry,
     isLoaded: !loading && !!userId
   };
 }

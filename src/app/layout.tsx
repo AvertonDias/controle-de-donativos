@@ -4,6 +4,7 @@ import './globals.css';
 import { FirebaseClientProvider } from '@/firebase';
 import { Toaster } from "@/components/ui/toaster";
 import { InstallPwaPrompt } from '@/components/install-pwa-prompt';
+import { NativeInitializer } from '@/components/native-initializer';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from '@/components/app-sidebar';
 import Script from 'next/script';
@@ -52,6 +53,7 @@ export default function RootLayout({
             </div>
           </SidebarProvider>
           <InstallPwaPrompt />
+          <NativeInitializer />
           <Toaster />
         </FirebaseClientProvider>
         <Script id="register-sw" strategy="afterInteractive">

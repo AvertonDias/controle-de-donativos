@@ -15,6 +15,19 @@ export interface UserSettings {
   acceptedTermsVersion?: string;
   receiptRemindersEnabled?: boolean;
   reminderTime?: string; // Horário da notificação (Padrão "11:00")
+  workMode?: 'solo' | 'team'; // 'solo' = apenas secretário; 'team' = secretário + ajudante
+  helperId?: string;
+  helperEmail?: string;
+  helperName?: string;
+  helperConnectedAt?: string;
+  inviteCode?: string;
+  activeTransferId?: string;
+  activeTransferCreatedAt?: string;
+  responsibilityTransferred?: boolean;
+  transferredToId?: string;
+  transferredToName?: string;
+  transferredAt?: string;
+  transferredFromSecretaryId?: string;
 }
 
 const DEFAULT_SETTINGS: UserSettings = {
@@ -25,6 +38,19 @@ const DEFAULT_SETTINGS: UserSettings = {
   acceptedTermsVersion: "",
   receiptRemindersEnabled: true,
   reminderTime: "11:00",
+  workMode: "solo",
+  helperId: "",
+  helperEmail: "",
+  helperName: "",
+  helperConnectedAt: "",
+  inviteCode: "",
+  activeTransferId: "",
+  activeTransferCreatedAt: "",
+  responsibilityTransferred: false,
+  transferredToId: "",
+  transferredToName: "",
+  transferredAt: "",
+  transferredFromSecretaryId: "",
 };
 
 function sanitizeData<T extends Record<string, any>>(obj: T): T {

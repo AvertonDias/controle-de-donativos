@@ -12,9 +12,10 @@ import {
 import { LedgerEntry } from "@/lib/ledger-store";
 import { format, parseISO } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { Trash2, Pencil, ArrowUpDown, ArrowUp, ArrowDown, Info, Globe, Users } from "lucide-react";
+import { Trash2, Pencil, ArrowUpDown, ArrowUp, ArrowDown, Info, Globe, Users, CheckCircle2, Clock, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EditEntryModal } from "./edit-entry-modal";
+import { AppRole } from "@/lib/role-store";
 import {
   Tooltip,
   TooltipProvider,
@@ -37,6 +38,9 @@ interface LedgerTableProps {
   entries: LedgerEntry[];
   onDelete: (id: string, date: string) => void;
   onUpdate: (id: string, originalDate: string, entry: Omit<LedgerEntry, 'id' | 'dailySum' | 'createdAt'>) => void;
+  onConfirm?: (id: string, date: string) => void;
+  role?: AppRole;
+  isTeamMode?: boolean;
 }
 
 type SortConfig = {
@@ -44,10 +48,11 @@ type SortConfig = {
   direction: 'asc' | 'desc';
 } | null;
 
-export function LedgerTable({ entries, onDelete, onUpdate }: LedgerTableProps) {
+export function LedgerTable({ entries, onDelete, onUpdate, onConfirm, role = 'secretary', isTeamMode = false }: LedgerTableProps) {
   const [editingEntry, setEditingEntry] = useState<LedgerEntry | null>(null);
   const [entryToDelete, setEntryToDelete] = useState<LedgerEntry | null>(null);
   const [sortConfig, setSortConfig] = useState<SortConfig>(null);
+  const isAssistant = isTeamMode && role === 'accounts_servant';
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('pt-BR', {
@@ -114,64 +119,87 @@ export function LedgerTable({ entries, onDelete, onUpdate }: LedgerTableProps) {
     <div className="space-y-4">
       {/* Visualização em Cards (Mobile) */}
       <div className="grid grid-cols-1 gap-4 md:hidden">
-        {sortedEntries.map((entry) => (
-          <Card key={entry.id} className="overflow-hidden border-primary/10 shadow-sm">
-            <CardContent className="p-4">
-              <div className="flex justify-between items-start mb-4">
-                <div className="flex flex-col">
-                  <span className="font-headline font-bold text-lg text-primary capitalize">
-                    {format(parseISO(entry.date), "dd/MM eeee", { locale: ptBR })}
-                  </span>
-                  {entry.observations && (
-                    <span className="text-xs text-muted-foreground italic mt-1 line-clamp-2">
-                      "{entry.observations}"
+        {sortedEntries.map((entry) => {
+          const isPending = isTeamMode && entry.status === 'pending';
+
+          return (
+            <Card key={entry.id} className="overflow-hidden border-primary/10 shadow-sm">
+              <CardContent className="p-4">
+                <div className="flex justify-between items-start mb-4">
+                  <div className="flex flex-col">
+                    <span className="font-headline font-bold text-lg text-primary capitalize">
+                      {format(parseISO(entry.date), "dd/MM eeee", { locale: ptBR })}
                     </span>
-                  )}
-                </div>
-                <div className="flex gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 text-muted-foreground"
-                    onClick={() => setEditingEntry(entry)}
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 text-destructive"
-                    onClick={() => setEntryToDelete(entry)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4 border-t pt-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                    <Globe className="h-3 w-3" />
-                    Obra Mundial
+                    {isPending && (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 mt-1 w-fit">
+                        <Clock className="h-3 w-3 text-amber-600" />
+                        Aguardando confirmação
+                      </span>
+                    )}
+                    {entry.observations && (
+                      <span className="text-xs text-muted-foreground italic mt-1 line-clamp-2">
+                        "{entry.observations}"
+                      </span>
+                    )}
                   </div>
-                  <div className="text-sm font-semibold">{formatCurrency(entry.worldwideWork)}</div>
-                </div>
-                <div className="space-y-1">
-                  <div className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                    <Users className="h-3 w-3" />
-                    Congregação
-                  </div>
-                  <div className="text-sm font-semibold">{formatCurrency(entry.congregation)}</div>
-                </div>
-              </div>
+                  <div className="flex items-center gap-1">
+                    {/* Botão de confirmação no modo equipe - exclusivo para o Secretário */}
+                    {isPending && !isAssistant && onConfirm && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 px-2.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100 gap-1 rounded-lg mr-1 shadow-xs"
+                        onClick={() => onConfirm(entry.id, entry.date)}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                        Confirmar
+                      </Button>
+                    )}
 
-              <div className="mt-4 pt-3 border-t flex justify-between items-center">
-                <span className="text-xs font-bold text-muted-foreground uppercase">Total do Dia</span>
-                <span className="text-lg font-bold text-primary">{formatCurrency(entry.dailySum)}</span>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 text-muted-foreground hover:text-primary"
+                      onClick={() => setEditingEntry(entry)}
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 text-destructive"
+                      onClick={() => setEntryToDelete(entry)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-4 border-t pt-4">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                      <Globe className="h-3 w-3" />
+                      Obra Mundial
+                    </div>
+                    <div className="text-sm font-semibold">{formatCurrency(entry.worldwideWork)}</div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
+                      <Users className="h-3 w-3" />
+                      Congregação
+                    </div>
+                    <div className="text-sm font-semibold">{formatCurrency(entry.congregation)}</div>
+                  </div>
+                </div>
+
+                <div className="mt-4 pt-3 border-t flex justify-between items-center">
+                  <span className="text-xs font-bold text-muted-foreground uppercase">Total do Dia</span>
+                  <span className="text-lg font-bold text-primary">{formatCurrency(entry.dailySum)}</span>
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
       </div>
 
       {/* Visualização em Tabela (Desktop) */}
@@ -219,59 +247,84 @@ export function LedgerTable({ entries, onDelete, onUpdate }: LedgerTableProps) {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {sortedEntries.map((entry) => (
-              <TableRow key={entry.id} className="animate-slide-up hover:bg-muted/30 transition-colors">
-                <TableCell className="font-medium whitespace-nowrap capitalize">
-                  <div className="flex flex-col">
-                    <span>{format(parseISO(entry.date), "dd/MM eeee", { locale: ptBR })}</span>
-                    {entry.observations && (
-                      <span className="text-[10px] text-muted-foreground font-normal italic line-clamp-1 max-w-[150px]">
-                        {entry.observations}
-                      </span>
-                    )}
-                  </div>
-                </TableCell>
-                <TableCell>{formatCurrency(entry.worldwideWork)}</TableCell>
-                <TableCell>{formatCurrency(entry.congregation)}</TableCell>
-                <TableCell className="text-right font-bold text-primary">
-                  {formatCurrency(entry.dailySum)}
-                </TableCell>
-                <TableCell>
-                  <div className="flex items-center justify-center gap-1">
-                    {entry.observations && (
-                      <TooltipProvider>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-primary/60">
-                              <Info className="h-4 w-4" />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <p className="max-w-[200px] text-xs">{entry.observations}</p>
-                          </TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-muted-foreground hover:text-primary transition-colors"
-                      onClick={() => setEditingEntry(entry)}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-muted-foreground hover:text-destructive transition-colors"
-                      onClick={() => setEntryToDelete(entry)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ))}
+            {sortedEntries.map((entry) => {
+              const isPending = isTeamMode && entry.status === 'pending';
+              const isLockedForAssistant = isAssistant && !isPending;
+
+              return (
+                <TableRow key={entry.id} className="animate-slide-up hover:bg-muted/30 transition-colors">
+                  <TableCell className="font-medium whitespace-nowrap capitalize">
+                    <div className="flex flex-col">
+                      <span>{format(parseISO(entry.date), "dd/MM eeee", { locale: ptBR })}</span>
+                      {isPending && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 mt-1 w-fit">
+                          <Clock className="h-2.5 w-2.5 text-amber-600" />
+                          Aguardando confirmação
+                        </span>
+                      )}
+                      {entry.observations && (
+                        <span className="text-[10px] text-muted-foreground font-normal italic line-clamp-1 max-w-[150px]">
+                          {entry.observations}
+                        </span>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell>{formatCurrency(entry.worldwideWork)}</TableCell>
+                  <TableCell>{formatCurrency(entry.congregation)}</TableCell>
+                  <TableCell className="text-right font-bold text-primary">
+                    {formatCurrency(entry.dailySum)}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center justify-center gap-1">
+                      {/* Botão de confirmação no modo equipe - exclusivo para o Secretário */}
+                      {isPending && !isAssistant && onConfirm && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-8 px-2.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border-emerald-200 hover:bg-emerald-100 gap-1 rounded-lg shadow-xs mr-1"
+                          onClick={() => onConfirm(entry.id, entry.date)}
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                          Confirmar
+                        </Button>
+                      )}
+
+                      {entry.observations && (
+                        <TooltipProvider>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button variant="ghost" size="icon" className="h-8 w-8 text-primary/60">
+                                <Info className="h-4 w-4" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              <p className="max-w-[200px] text-xs">{entry.observations}</p>
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      )}
+
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-muted-foreground hover:text-primary transition-colors"
+                        onClick={() => setEditingEntry(entry)}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-muted-foreground hover:text-destructive transition-colors"
+                        onClick={() => setEntryToDelete(entry)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </div>

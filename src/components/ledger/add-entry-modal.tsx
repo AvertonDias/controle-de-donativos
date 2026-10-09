@@ -14,14 +14,27 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Plus } from "lucide-react";
+import { Plus, UserCheck } from "lucide-react";
+import { AppRole } from '@/lib/role-store';
 
 interface AddEntryModalProps {
-  onAdd: (entry: { date: string; worldwideWork: number; congregation: number; observations: string }) => void;
+  onAdd: (entry: { 
+    date: string; 
+    worldwideWork: number; 
+    congregation: number; 
+    observations: string;
+    status?: 'pending' | 'confirmed';
+    createdByRole?: 'secretary' | 'accounts_servant';
+    createdByName?: string;
+  }) => void;
+  role?: AppRole;
+  creatorName?: string;
+  isTeamMode?: boolean;
 }
 
-export function AddEntryModal({ onAdd }: AddEntryModalProps) {
+export function AddEntryModal({ onAdd, role = 'secretary', creatorName, isTeamMode = false }: AddEntryModalProps) {
   const [open, setOpen] = useState(false);
+  const isAssistant = isTeamMode && role === 'accounts_servant';
   const [formData, setFormData] = useState({
     date: '',
     worldwideWork: '',
@@ -53,6 +66,9 @@ export function AddEntryModal({ onAdd }: AddEntryModalProps) {
       worldwideWork: parseFloat(formData.worldwideWork) || 0,
       congregation: parseFloat(formData.congregation) || 0,
       observations: formData.observations,
+      status: isAssistant ? 'pending' : 'confirmed',
+      createdByRole: isAssistant ? 'accounts_servant' : 'secretary',
+      createdByName: creatorName || (isAssistant ? 'Servo de Contas' : 'Secretário'),
     });
     
     // Resetar campos mantendo a data de hoje
@@ -84,9 +100,16 @@ export function AddEntryModal({ onAdd }: AddEntryModalProps) {
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle className="font-headline text-2xl text-primary">Nova Contribuição</DialogTitle>
-            <DialogDescription className="sr-only">
-              Preencha os valores para a obra mundial e congregação para registrar o donativo.
-            </DialogDescription>
+            {isAssistant ? (
+              <div className="flex items-center gap-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200/80 px-2.5 py-1.5 rounded-lg mt-1 font-medium">
+                <UserCheck className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                <span>Contagem do Ajudante • Ficará aguardando confirmação do Secretário.</span>
+              </div>
+            ) : (
+              <DialogDescription className="sr-only">
+                Preencha os valores para a obra mundial e congregação para registrar o donativo.
+              </DialogDescription>
+            )}
           </DialogHeader>
           <div className="grid gap-6 py-6">
             <div className="space-y-2">
@@ -147,7 +170,7 @@ export function AddEntryModal({ onAdd }: AddEntryModalProps) {
           </div>
           <DialogFooter>
             <Button type="submit" className="w-full bg-primary hover:bg-accent font-semibold py-6">
-              Adicionar Registro
+              {isAssistant ? "Enviar Contagem para Conferência" : "Adicionar Registro"}
             </Button>
           </DialogFooter>
         </form>

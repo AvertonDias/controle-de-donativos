@@ -1,15 +1,17 @@
 
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { 
   createUserWithEmailAndPassword, 
   updateProfile,
-  signInWithPopup,
+  signInWithPopup, 
   GoogleAuthProvider
 } from "firebase/auth";
-import { useAuth } from "@/firebase";
+import { useAuth, useFirestore } from "@/firebase";
+import { doc, setDoc } from "firebase/firestore";
+import { linkHelperAccount, savePendingInvite, getPendingInvite } from "@/lib/team-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,7 +25,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Chrome, Eye, EyeOff, ShieldCheck, FileText } from "lucide-react";
+import { Chrome, Eye, EyeOff, ShieldCheck, FileText, UserCheck } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 
@@ -35,6 +37,7 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [inviteId, setInviteId] = useState<string | null>(null);
   
   // Estados para LGPD e Termos
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -42,8 +45,43 @@ export default function RegisterPage() {
   const [showPrivacy, setShowPrivacy] = useState(false);
 
   const auth = useAuth();
+  const firestore = useFirestore();
   const router = useRouter();
   const { toast } = useToast();
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const invite = params.get('invite');
+      if (invite) {
+        setInviteId(invite);
+        savePendingInvite(invite);
+      } else {
+        const pending = getPendingInvite();
+        if (pending) setInviteId(pending);
+      }
+    }
+
+    // Se o usuário já estiver logado e chegou aqui com convite, vincula e redireciona
+    if (auth.currentUser) {
+      const currentInvite = inviteId || getPendingInvite();
+      if (currentInvite && currentInvite !== auth.currentUser.uid && firestore) {
+        linkHelperAccount(firestore, currentInvite, {
+          uid: auth.currentUser.uid,
+          email: auth.currentUser.email,
+          displayName: auth.currentUser.displayName,
+        }).then(() => {
+          toast({
+            title: "Conectado à congregação!",
+            description: "Você foi vinculado como Servo de Contas (Ajudante).",
+          });
+          router.push("/");
+        });
+      } else {
+        router.push("/");
+      }
+    }
+  }, [auth.currentUser, firestore, inviteId, router, toast]);
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,6 +107,36 @@ export default function RegisterPage() {
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       await updateProfile(userCredential.user, { displayName: name });
+
+      // Salva aceite dos termos para não abrir popups invasivos
+      const now = new Date().toISOString();
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(`donativos_terms_accepted_${userCredential.user.uid}`, 'true');
+      }
+      try {
+        const userSettingsRef = doc(firestore, 'users', userCredential.user.uid, 'settings', 'general');
+        await setDoc(userSettingsRef, {
+          acceptedTermsAt: now,
+          acceptedTermsVersion: "v1_2026-07",
+        }, { merge: true });
+      } catch (err) {
+        // Ignora erro silencioso
+      }
+
+      if (inviteId && firestore) {
+        await linkHelperAccount(firestore, inviteId, {
+          uid: userCredential.user.uid,
+          email: userCredential.user.email,
+          displayName: name,
+        });
+        toast({
+          title: "Conectado à congregação!",
+          description: "Você foi vinculado com sucesso como Servo de Contas (Ajudante).",
+        });
+        router.push("/");
+        return;
+      }
+
       router.push("/register/complete");
     } catch (error: any) {
       toast({
@@ -93,7 +161,37 @@ export default function RegisterPage() {
 
     const provider = new GoogleAuthProvider();
     try {
-      await signInWithPopup(auth, provider);
+      const result = await signInWithPopup(auth, provider);
+
+      // Salva aceite dos termos
+      const now = new Date().toISOString();
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(`donativos_terms_accepted_${result.user.uid}`, 'true');
+      }
+      try {
+        const userSettingsRef = doc(firestore, 'users', result.user.uid, 'settings', 'general');
+        await setDoc(userSettingsRef, {
+          acceptedTermsAt: now,
+          acceptedTermsVersion: "v1_2026-07",
+        }, { merge: true });
+      } catch (err) {
+        // Ignora erro silencioso
+      }
+
+      if (inviteId && firestore) {
+        await linkHelperAccount(firestore, inviteId, {
+          uid: result.user.uid,
+          email: result.user.email,
+          displayName: result.user.displayName,
+        });
+        toast({
+          title: "Conectado à congregação!",
+          description: "Você foi vinculado com sucesso como Servo de Contas (Ajudante).",
+        });
+        router.push("/");
+        return;
+      }
+
       router.push("/register/complete");
     } catch (error: any) {
       if (error.code === 'auth/popup-closed-by-user') {
@@ -128,6 +226,20 @@ export default function RegisterPage() {
           <CardDescription>
             Cadastre-se para gerenciar os donativos da congregação
           </CardDescription>
+
+          {inviteId && (
+            <div className="mt-3 p-3 bg-primary/10 border border-primary/20 rounded-xl text-primary flex items-center gap-2.5 text-left animate-in fade-in">
+              <div className="p-1.5 bg-primary text-white rounded-lg shrink-0">
+                <UserCheck className="h-4 w-4" />
+              </div>
+              <div>
+                <h5 className="font-bold text-xs">Convite de Ajudante</h5>
+                <p className="text-[11px] text-muted-foreground leading-tight">
+                  Você está se cadastrando como <strong>Servo de Contas (Ajudante)</strong> desta congregação.
+                </p>
+              </div>
+            </div>
+          )}
         </CardHeader>
         <CardContent>
           <form onSubmit={handleRegister} className="space-y-4">
@@ -256,7 +368,7 @@ export default function RegisterPage() {
         <CardFooter className="flex flex-col space-y-4">
           <div className="text-center text-sm text-muted-foreground">
             Já tem uma conta?{" "}
-            <Link href="/login" className="text-primary hover:underline font-bold">
+            <Link href={inviteId ? `/login?invite=${inviteId}` : "/login"} className="text-primary hover:underline font-bold">
               Faça login
             </Link>
           </div>

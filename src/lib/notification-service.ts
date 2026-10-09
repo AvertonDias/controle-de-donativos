@@ -1,6 +1,12 @@
 "use client";
 
 import { LedgerEntry } from "./ledger-store";
+import { 
+  isNativeApp, 
+  scheduleNativeNotification, 
+  requestNativeNotificationPermission, 
+  checkNativeNotificationPermission 
+} from "./capacitor-adapter";
 
 export const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "BNEmLe6Iu26UW0zmatjmd81r6PyGBmWFQusyDvk9RfEXcgzhSh9ScRO1d4emxZpcCXeSxsbuCu5eGK1RNk46lVY";
 
@@ -39,13 +45,24 @@ export async function subscribeToPushNotifications() {
 }
 
 export function getNotificationPermissionStatus(): 'granted' | 'denied' | 'default' | 'unsupported' {
-  if (typeof window === 'undefined' || !('Notification' in window)) {
+  if (typeof window === 'undefined') {
+    return 'unsupported';
+  }
+  if (isNativeApp()) {
+    return 'granted';
+  }
+  if (!('Notification' in window)) {
     return 'unsupported';
   }
   return Notification.permission;
 }
 
 export async function requestNotificationPermission(): Promise<'granted' | 'denied' | 'default' | 'unsupported'> {
+  if (isNativeApp()) {
+    const granted = await requestNativeNotificationPermission();
+    return granted ? 'granted' : 'denied';
+  }
+
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return 'unsupported';
   }
@@ -62,6 +79,14 @@ export async function requestNotificationPermission(): Promise<'granted' | 'deni
 }
 
 export async function sendReceiptNotification(title: string, body: string, tag?: string) {
+  if (isNativeApp()) {
+    return await scheduleNativeNotification({
+      title,
+      body,
+      extra: { tag: tag || 'receipt-reminder' }
+    });
+  }
+
   if (getNotificationPermissionStatus() !== 'granted') {
     return false;
   }
@@ -184,6 +209,27 @@ export function checkAndTriggerReceiptReminders(
         markAsNotified(reminderKey);
       }
     } else if (timeDiffMs > 0 && timeDiffMs <= 24 * 60 * 60 * 1000) {
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const meetingDay = new Date(meetingDate.getFullYear(), meetingDate.getMonth(), meetingDate.getDate());
+      const diffDays = Math.round((today.getTime() - meetingDay.getTime()) / (1000 * 60 * 60 * 24));
+      const formattedDate = `${day}/${month}/${year}`;
+      const title = "🔔 Recibo Pendente de Lançamento";
+      const body = `Você tem recibos pendentes referentes à reunião de ${diffDays <= 1 ? `ontem (${formattedDate})` : `dia ${formattedDate}`}. Por favor, verifique o Controle de Donativos.`;
+
+      if (isNativeApp()) {
+        let numericId = 0;
+        for (let i = 0; i < reminderKey.length; i++) {
+          numericId = ((numericId << 5) - numericId + reminderKey.charCodeAt(i)) & 0x7fffffff;
+        }
+        scheduleNativeNotification({
+          id: numericId,
+          title,
+          body,
+          scheduleAt: nextDayTargetTime,
+          extra: { tag: `meeting-${dateStr}` }
+        });
+      }
+
       // Se estamos no dia seguinte à reunião e falta poucas horas para o horário configurado, agendamos o timer
       setTimeout(() => {
         const recheckNotified = getNotifiedIds();

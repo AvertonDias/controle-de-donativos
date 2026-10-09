@@ -38,13 +38,30 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ProfileModal } from "./profile-modal";
+import { useTeamMembership, getStoredLinkedSecretary, getPendingInvite } from "@/lib/team-store";
+import { useUserSettings } from "@/lib/settings-store";
+import { getStoredRole } from "@/lib/role-store";
 
 export function AppSidebar() {
   const router = useRouter();
   const pathname = usePathname();
   const auth = useAuth();
   const { user } = useUser();
+  const { isHelper, effectiveUserId, loading: teamLoading } = useTeamMembership(user?.uid);
+  const { settings } = useUserSettings(effectiveUserId || user?.uid);
   const { setOpenMobile } = useSidebar();
+  
+  const storedSecretary = user?.uid ? getStoredLinkedSecretary(user.uid) : null;
+  const storedRole = user?.uid ? getStoredRole(user.uid) : 'secretary';
+  const pendingInvite = getPendingInvite();
+  const isDefiniteHelper = isHelper || 
+    storedRole === 'accounts_servant' || 
+    Boolean(storedSecretary && storedSecretary !== user?.uid) || 
+    Boolean(pendingInvite && pendingInvite !== user?.uid);
+
+  const roleLabel = isDefiniteHelper 
+    ? "Servo de Contas" 
+    : (settings?.workMode === 'team' ? "Secretário • Equipe" : "Secretário");
   
   const [showExitConfirm, setShowExitConfirm] = React.useState(false);
   const [showProfileModal, setShowProfileModal] = React.useState(false);
@@ -65,6 +82,11 @@ export function AppSidebar() {
 
   const handleNavigation = (url: string) => {
     if (pathname === url) {
+      setOpenMobile(false);
+      return;
+    }
+
+    if (url === "/settings" && isDefiniteHelper) {
       setOpenMobile(false);
       return;
     }
@@ -102,6 +124,8 @@ export function AppSidebar() {
     return null;
   }
 
+  const showSettings = !isDefiniteHelper && !teamLoading;
+
   const navItems = [
     {
       title: "Painel Geral",
@@ -113,11 +137,11 @@ export function AppSidebar() {
       url: "/annual",
       icon: TrendingUp,
     },
-    {
+    ...(showSettings ? [{
       title: "Configurações",
       url: "/settings",
       icon: Settings,
-    },
+    }] : []),
   ];
 
   return (
@@ -170,7 +194,9 @@ export function AppSidebar() {
                 </p>
                 <div className="flex items-center gap-1 text-[9px] font-bold text-muted-foreground uppercase tracking-widest">
                   <UserIcon className="h-2.5 w-2.5" />
-                  Perfil
+                  <span>Perfil</span>
+                  <span>•</span>
+                  <span className="text-primary font-extrabold">{roleLabel}</span>
                 </div>
               </div>
               <ChevronRight className="h-4 w-4 text-muted-foreground opacity-30 group-hover/avatar:opacity-100 transition-opacity" />

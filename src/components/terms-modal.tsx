@@ -21,16 +21,27 @@ export function TermsModal({ userId }: TermsModalProps) {
 
   // Exibe o modal se o usuário estiver carregado, as configurações carregadas e o usuário NÃO aceitou a versão mais recente dos termos.
   React.useEffect(() => {
+    if (typeof window !== 'undefined' && userId) {
+      const localAccepted = localStorage.getItem(`donativos_terms_accepted_${userId}`);
+      if (localAccepted === 'true') {
+        setIsOpen(false);
+        return;
+      }
+    }
+
     if (!loading && settings) {
       const hasAccepted = !!settings.acceptedTermsAt && settings.acceptedTermsVersion === "v1_2026-07";
       setIsOpen(!hasAccepted);
     }
-  }, [loading, settings]);
+  }, [loading, settings, userId]);
 
   const handleAccept = async () => {
     if (!accepted) return;
     setIsSaving(true);
     try {
+      if (typeof window !== 'undefined' && userId) {
+        localStorage.setItem(`donativos_terms_accepted_${userId}`, 'true');
+      }
       await updateSettings({
         acceptedTermsAt: new Date().toISOString(),
         acceptedTermsVersion: "v1_2026-07",

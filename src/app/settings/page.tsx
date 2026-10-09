@@ -2,17 +2,48 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { useUser } from "@/firebase";
+import { useUser, useFirestore } from "@/firebase";
 import { useUserSettings } from "@/lib/settings-store";
+import { unlinkHelperAccount, useTeamMembership, getStoredLinkedSecretary, getPendingInvite } from "@/lib/team-store";
+import { getStoredRole } from "@/lib/role-store";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { Menu, Calendar, Save, AlertTriangle, User, Bell, Clock, Send, CheckCircle, XCircle } from "lucide-react";
+import { 
+  Menu, 
+  Calendar, 
+  Save, 
+  AlertTriangle, 
+  User, 
+  Users, 
+  Bell, 
+  Clock, 
+  Send, 
+  CheckCircle, 
+  CheckCircle2, 
+  XCircle, 
+  Copy, 
+  Check, 
+  Share2, 
+  UserPlus, 
+  Trash2,
+  ArrowRightLeft,
+  ShieldCheck,
+  ShieldAlert,
+  Sparkles,
+  Loader2
+} from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import Image from "next/image";
+import { Progress } from "@/components/ui/progress";
+import { 
+  createTransferInvite, 
+  cancelTransferInvite, 
+  transferCongregationData 
+} from "@/lib/transfer-store";
 import { 
   getNotificationPermissionStatus, 
   requestNotificationPermission, 
@@ -41,18 +72,42 @@ const DAYS_OF_WEEK = [
 
 export default function SettingsPage() {
   const router = useRouter();
+  const firestore = useFirestore();
   const { user, loading: userLoading } = useUser();
-  const { settings, updateSettings, loading: settingsLoading } = useUserSettings(user?.uid);
+  const { isHelper, effectiveUserId, loading: teamLoading } = useTeamMembership(user?.uid);
+  const storedSecretary = user?.uid ? getStoredLinkedSecretary(user.uid) : null;
+  const storedRole = user?.uid ? getStoredRole(user.uid) : 'secretary';
+  const pendingInvite = getPendingInvite();
+  const isDefiniteHelper = isHelper || 
+    storedRole === 'accounts_servant' || 
+    Boolean(storedSecretary && storedSecretary !== user?.uid) || 
+    Boolean(pendingInvite && pendingInvite !== user?.uid);
+
+  const targetUserId = effectiveUserId || user?.uid;
+  const { settings, updateSettings, loading: settingsLoading } = useUserSettings(targetUserId);
   const { isMobile, openMobile, open } = useSidebar();
   const { toast } = useToast();
   
   const [selectedDays, setSelectedDays] = React.useState<number[]>([]);
   const [secretaryName, setSecretaryName] = React.useState("");
   const [accountsServantName, setAccountsServantName] = React.useState("");
+  const [workMode, setWorkMode] = React.useState<'solo' | 'team'>('solo');
   const [receiptRemindersEnabled, setReceiptRemindersEnabled] = React.useState(true);
   const [reminderTime, setReminderTime] = React.useState("11:00");
   const [permissionStatus, setPermissionStatus] = React.useState<string>("default");
   const [showExitConfirm, setShowExitConfirm] = React.useState(false);
+  const [showUnlinkConfirm, setShowUnlinkConfirm] = React.useState(false);
+  const [copiedInvite, setCopiedInvite] = React.useState(false);
+  const [unlinking, setUnlinking] = React.useState(false);
+
+  // Estados de Transferência de Responsabilidade
+  const [transferLoading, setTransferLoading] = React.useState(false);
+  const [transferProgressMsg, setTransferProgressMsg] = React.useState("");
+  const [transferProgressPct, setTransferProgressPct] = React.useState(0);
+  const [copiedTransfer, setCopiedTransfer] = React.useState(false);
+  const [showTransferHelperConfirm, setShowTransferHelperConfirm] = React.useState(false);
+  const [keepOldAsHelperDirect, setKeepOldAsHelperDirect] = React.useState(false);
+  const [showCancelTransferConfirm, setShowCancelTransferConfirm] = React.useState(false);
 
   const isSidebarOpen = isMobile ? openMobile : open;
 
@@ -63,11 +118,23 @@ export default function SettingsPage() {
     setPermissionStatus(getNotificationPermissionStatus());
   }, [user, userLoading, router]);
 
+  // Ajudantes não podem acessar as configurações da congregação
+  React.useEffect(() => {
+    if (isDefiniteHelper) {
+      toast({
+        title: "Acesso restrito ao Secretário",
+        description: "As configurações da congregação são gerenciadas exclusivamente pelo Secretário titular.",
+      });
+      router.replace("/");
+    }
+  }, [isDefiniteHelper, router, toast]);
+
   React.useEffect(() => {
     if (settings) {
       setSelectedDays(settings.meetingDays);
       setSecretaryName(settings.secretaryName || "");
       setAccountsServantName(settings.accountsServantName || "");
+      setWorkMode(settings.workMode || "solo");
       setReceiptRemindersEnabled(settings.receiptRemindersEnabled ?? true);
       setReminderTime(settings.reminderTime || "11:00");
     }
@@ -81,10 +148,11 @@ export default function SettingsPage() {
       JSON.stringify(sortedCurrentDays) !== JSON.stringify(sortedSavedDays) ||
       secretaryName !== (settings?.secretaryName || "") ||
       accountsServantName !== (settings?.accountsServantName || "") ||
+      workMode !== (settings?.workMode || "solo") ||
       receiptRemindersEnabled !== (settings?.receiptRemindersEnabled ?? true) ||
       reminderTime !== (settings?.reminderTime || "11:00")
     );
-  }, [selectedDays, secretaryName, accountsServantName, receiptRemindersEnabled, reminderTime, settings]);
+  }, [selectedDays, secretaryName, accountsServantName, workMode, receiptRemindersEnabled, reminderTime, settings]);
 
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -192,7 +260,8 @@ export default function SettingsPage() {
       secretaryName,
       accountsServantName,
       receiptRemindersEnabled,
-      reminderTime
+      reminderTime,
+      workMode
     });
     if (typeof window !== 'undefined') {
       (window as any).__SETTINGS_DIRTY__ = false;
@@ -202,6 +271,198 @@ export default function SettingsPage() {
       description: "As configurações foram atualizadas com sucesso.",
     });
     router.push("/");
+  };
+
+  const inviteUrl = typeof window !== 'undefined'
+    ? `${window.location.origin}/register?invite=${user?.uid || ''}`
+    : '';
+
+  const handleCopyInvite = () => {
+    if (!inviteUrl) return;
+    navigator.clipboard.writeText(inviteUrl);
+    setCopiedInvite(true);
+    toast({
+      title: "Link de convite copiado!",
+      description: "Envie este link para o servo de contas realizar o cadastro no aplicativo.",
+    });
+    setTimeout(() => setCopiedInvite(false), 3000);
+  };
+
+  const handleShareInvite = async () => {
+    if (typeof navigator !== 'undefined' && (navigator as any).share) {
+      try {
+        await (navigator as any).share({
+          title: 'Convite - Controle de Donativos',
+          text: 'Você foi convidado para ser o Servo de Contas (Ajudante) da nossa congregação no aplicativo Controle de Donativos. Acesse o link para se cadastrar:',
+          url: inviteUrl,
+        });
+      } catch (e) {
+        // Ignora cancelamento
+      }
+    } else {
+      handleCopyInvite();
+    }
+  };
+
+  const handleUnlinkHelper = async () => {
+    if (!firestore || !user?.uid) return;
+    setUnlinking(true);
+    try {
+      await unlinkHelperAccount(firestore, user.uid);
+      setShowUnlinkConfirm(false);
+      toast({
+        title: "Ajudante desvinculado",
+        description: "O ajudante anterior foi desvinculado. Você pode enviar um novo link de convite quando desejar.",
+      });
+    } catch (e) {
+      toast({
+        variant: "destructive",
+        title: "Erro ao desvincular",
+        description: "Não foi possível desvincular o ajudante no momento.",
+      });
+    } finally {
+      setUnlinking(false);
+    }
+  };
+
+  const transferUrl = typeof window !== 'undefined' && settings?.activeTransferId
+    ? `${window.location.origin}/transfer?id=${settings.activeTransferId}`
+    : '';
+
+  const handleGenerateTransferLink = async () => {
+    if (!firestore || !user?.uid) return;
+    setTransferLoading(true);
+    try {
+      const transferId = await createTransferInvite(
+        firestore,
+        user,
+        secretaryName || settings.secretaryName,
+        accountsServantName || settings.accountsServantName
+      );
+      if (transferId) {
+        updateSettings({ 
+          activeTransferId: transferId,
+          activeTransferCreatedAt: new Date().toISOString()
+        });
+        toast({
+          title: "Link de transferência gerado!",
+          description: "Envie o link para o irmão que assumirá a responsabilidade de Secretário.",
+        });
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Erro ao gerar link",
+          description: "Não foi possível criar o convite de transferência.",
+        });
+      }
+    } catch (e: any) {
+      toast({
+        variant: "destructive",
+        title: "Erro",
+        description: e.message || "Falha ao gerar link de transferência.",
+      });
+    } finally {
+      setTransferLoading(false);
+    }
+  };
+
+  const handleCancelTransferLink = async () => {
+    if (!firestore || !user?.uid || !settings?.activeTransferId) return;
+    setTransferLoading(true);
+    try {
+      const ok = await cancelTransferInvite(firestore, user.uid, settings.activeTransferId);
+      if (ok) {
+        updateSettings({ 
+          activeTransferId: "",
+          activeTransferCreatedAt: ""
+        });
+        setShowCancelTransferConfirm(false);
+        toast({
+          title: "Transferência cancelada",
+          description: "O link de transferência anterior foi desativado.",
+        });
+      }
+    } catch (e) {
+      toast({
+        variant: "destructive",
+        title: "Erro ao cancelar",
+        description: "Não foi possível cancelar o link de transferência.",
+      });
+    } finally {
+      setTransferLoading(false);
+    }
+  };
+
+  const handleCopyTransferLink = () => {
+    if (!transferUrl) return;
+    navigator.clipboard.writeText(transferUrl);
+    setCopiedTransfer(true);
+    toast({
+      title: "Link de transferência copiado!",
+      description: "Envie para o irmão que assumirá a responsabilidade de Secretário.",
+    });
+    setTimeout(() => setCopiedTransfer(false), 3000);
+  };
+
+  const handleShareTransferLink = async () => {
+    if (typeof navigator !== 'undefined' && (navigator as any).share) {
+      try {
+        await (navigator as any).share({
+          title: 'Transferência de Responsabilidade - Controle de Donativos',
+          text: `Convite para assumir a função de Secretário da Congregação no app Controle de Donativos:`,
+          url: transferUrl,
+        });
+      } catch (e) {
+        // Ignora cancelamento
+      }
+    } else {
+      handleCopyTransferLink();
+    }
+  };
+
+  const handleTransferToCurrentHelper = async () => {
+    if (!firestore || !user?.uid || !settings.helperId) return;
+    setTransferLoading(true);
+    setTransferProgressMsg("Iniciando migração de dados...");
+    setTransferProgressPct(10);
+    try {
+      const helperName = settings.helperName || accountsServantName || "Novo Secretário";
+      const result = await transferCongregationData(
+        firestore,
+        user.uid,
+        settings.helperId,
+        helperName,
+        undefined,
+        keepOldAsHelperDirect,
+        (msg, pct) => {
+          setTransferProgressMsg(msg);
+          setTransferProgressPct(pct);
+        }
+      );
+
+      if (result.success) {
+        setShowTransferHelperConfirm(false);
+        toast({
+          title: "Transferência realizada com sucesso!",
+          description: `A responsabilidade foi transferida para ${helperName}. ${result.entriesCount} lançamentos foram sincronizados.`,
+        });
+        router.push("/");
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Erro na transferência",
+          description: result.error || "Não foi possível completar a migração.",
+        });
+      }
+    } catch (e: any) {
+      toast({
+        variant: "destructive",
+        title: "Erro inesperado",
+        description: e.message || "Erro durante o processo de transferência.",
+      });
+    } finally {
+      setTransferLoading(false);
+    }
   };
 
   const handleToggleAttempt = (e: React.MouseEvent) => {
@@ -216,6 +477,25 @@ export default function SettingsPage() {
       setShowExitConfirm(true);
     }
   };
+
+  if (isDefiniteHelper) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-slate-50 text-center">
+        <div className="max-w-md w-full bg-white rounded-2xl p-8 border border-slate-200/80 shadow-sm space-y-4">
+          <div className="mx-auto w-12 h-12 rounded-full bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-600">
+            <Users className="h-6 w-6" />
+          </div>
+          <h2 className="text-xl font-headline font-bold text-slate-800">Acesso Restrito ao Secretário</h2>
+          <p className="text-sm text-slate-600 leading-relaxed">
+            Como Servo de Contas (Ajudante), você tem acesso aos lançamentos e relatórios de donativos. As configurações da congregação são gerenciadas exclusivamente pelo Secretário titular.
+          </p>
+          <Button onClick={() => router.push("/")} className="w-full font-bold">
+            Voltar ao Painel Geral
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   if (userLoading || settingsLoading) {
     return (
@@ -297,6 +577,362 @@ export default function SettingsPage() {
                   placeholder="Nome completo (opcional)"
                 />
               </div>
+            </CardContent>
+          </Card>
+
+          <Card className="mb-6">
+            <CardHeader>
+              <CardTitle className="font-headline text-2xl text-primary flex items-center gap-2">
+                <Users className="h-6 w-6" /> Modo de Trabalho da Congregação
+              </CardTitle>
+              <CardDescription>
+                Escolha como os recibos e relatórios são gerenciados. No modo solo, apenas você confere tudo diretamente. No modo equipe, seu ajudante lança as contagens e você confirma.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              {/* Seletor de Modo: Solo vs Equipe */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setWorkMode('solo')}
+                  className={`p-4 rounded-xl border text-left transition-all flex items-start gap-3.5 cursor-pointer ${
+                    workMode === 'solo'
+                      ? 'border-primary bg-primary/5 ring-2 ring-primary/20 shadow-sm'
+                      : 'border-border hover:bg-muted/40 opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  <div className={`p-2.5 rounded-xl shrink-0 ${workMode === 'solo' ? 'bg-primary text-white' : 'bg-muted text-muted-foreground'}`}>
+                    <User className="h-5 w-5" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-base text-foreground">Modo Solo</span>
+                      {workMode === 'solo' && (
+                        <span className="inline-flex items-center text-xs font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-full">
+                          Ativo
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                      Como estava antes: apenas o secretário adiciona e confere os recibos diretamente. Sem fluxo de aprovação de terceiros.
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setWorkMode('team')}
+                  className={`p-4 rounded-xl border text-left transition-all flex items-start gap-3.5 cursor-pointer ${
+                    workMode === 'team'
+                      ? 'border-primary bg-primary/5 ring-2 ring-primary/20 shadow-sm'
+                      : 'border-border hover:bg-muted/40 opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  <div className={`p-2.5 rounded-xl shrink-0 ${workMode === 'team' ? 'bg-primary text-white' : 'bg-muted text-muted-foreground'}`}>
+                    <Users className="h-5 w-5" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-base text-foreground">Modo Equipe</span>
+                      {workMode === 'team' && (
+                        <span className="inline-flex items-center text-xs font-bold text-primary bg-primary/10 px-2 py-0.5 rounded-full">
+                          Ativo
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                      Secretário + Ajudante: o servo de contas lança as contagens das reuniões e você confere e confirma. O ajudante pode imprimir relatórios.
+                    </p>
+                  </div>
+                </button>
+              </div>
+
+              {/* Seção de Convite e Status do Ajudante quando Modo Equipe estiver selecionado */}
+              {workMode === 'team' && (
+                <div className="pt-2 animate-in fade-in slide-in-from-top-2 duration-300">
+                  {settings?.helperId ? (
+                    /* Ajudante Conectado com Sucesso */
+                    <div className="p-4 sm:p-5 rounded-2xl border border-emerald-200 bg-emerald-50/70 text-emerald-950 space-y-4 shadow-xs">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-start gap-3">
+                          <div className="p-2 bg-emerald-100 text-emerald-700 rounded-xl mt-0.5 shrink-0">
+                            <CheckCircle2 className="h-5 w-5" />
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <h4 className="font-bold text-base text-emerald-900">
+                                Ajudante conectado com sucesso!
+                              </h4>
+                              <span className="inline-flex items-center text-[10px] font-extrabold uppercase tracking-wider text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
+                                Conectado
+                              </span>
+                            </div>
+                            <p className="text-xs text-emerald-800 mt-1">
+                              O servo de contas completou o cadastro e já está sincronizado com esta congregação.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="bg-white/80 p-3.5 rounded-xl border border-emerald-200/60 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div>
+                          <span className="text-muted-foreground font-medium block">Nome do ajudante:</span>
+                          <span className="font-bold text-foreground text-sm">
+                            {settings.helperName || accountsServantName || "Servo de Contas"}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground font-medium block">E-mail:</span>
+                          <span className="font-bold text-foreground truncate block">
+                            {settings.helperEmail || "E-mail cadastrado"}
+                          </span>
+                        </div>
+                        {settings.helperConnectedAt && (
+                          <div className="sm:col-span-2 text-[11px] text-muted-foreground pt-1 border-t border-emerald-100">
+                            Vinculado em: {new Date(settings.helperConnectedAt).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleCopyInvite}
+                          className="text-xs h-9 gap-1.5 rounded-xl bg-white hover:bg-emerald-50 border-emerald-200 text-emerald-800"
+                        >
+                          {copiedInvite ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                          {copiedInvite ? "Link copiado!" : "Copiar link novamente"}
+                        </Button>
+
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setShowUnlinkConfirm(true)}
+                          className="text-xs h-9 text-rose-700 hover:text-rose-800 hover:bg-rose-100/50 gap-1.5 rounded-xl font-medium"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Desvincular ajudante
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    /* Ajudante ainda não conectado: Exibe o link de convite */
+                    <div className="p-4 sm:p-5 rounded-2xl border border-amber-200 bg-amber-50/70 text-amber-950 space-y-4 shadow-xs">
+                      <div className="flex items-start gap-3">
+                        <div className="p-2 bg-amber-100 text-amber-700 rounded-xl mt-0.5 shrink-0">
+                          <UserPlus className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <h4 className="font-bold text-base text-amber-900">
+                            Convite para o Servo de Contas (Ajudante)
+                          </h4>
+                          <p className="text-xs text-amber-800 mt-1 leading-relaxed">
+                            Envie o link abaixo para o irmão que é o servo de contas. Quando ele abrir o link e criar a conta no app, o sistema confirmará automaticamente a conexão aqui.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label className="text-xs font-bold text-amber-900 uppercase tracking-wider">
+                          Link de convite exclusivo
+                        </Label>
+                        <div className="flex gap-2">
+                          <Input
+                            readOnly
+                            value={inviteUrl}
+                            className="bg-white text-xs font-mono h-11 rounded-xl border-amber-200 select-all"
+                          />
+                          <Button
+                            type="button"
+                            onClick={handleCopyInvite}
+                            className="h-11 px-4 gap-1.5 rounded-xl font-bold bg-amber-700 text-white hover:bg-amber-800 shrink-0"
+                          >
+                            {copiedInvite ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                            {copiedInvite ? "Copiado!" : "Copiar Link"}
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                        <div className="flex items-center gap-1.5 text-xs text-amber-800">
+                          <Clock className="h-3.5 w-3.5 text-amber-600 animate-spin" />
+                          <span>Aguardando cadastro do ajudante pelo link...</span>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={handleShareInvite}
+                          className="text-xs h-9 gap-1.5 rounded-xl bg-white border-amber-200 text-amber-900 hover:bg-amber-100/50 font-semibold"
+                        >
+                          <Share2 className="h-3.5 w-3.5" />
+                          Compartilhar convite
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Card de Transferência de Responsabilidade */}
+          <Card className="mb-6 border-indigo-200/70 shadow-xs overflow-hidden">
+            <CardHeader className="bg-gradient-to-r from-indigo-50/60 via-background to-transparent pb-4">
+              <CardTitle className="font-headline text-2xl text-indigo-950 flex items-center gap-2">
+                <ArrowRightLeft className="h-6 w-6 text-indigo-600" /> Transferência de Responsabilidade
+              </CardTitle>
+              <CardDescription>
+                Quando houver rodízio ou designação de um novo Secretário na congregação, transfira todo o histórico de contagens, recibos e configurações com total segurança.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6 pt-2">
+              {isHelper ? (
+                <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/70 text-blue-950 text-xs flex items-start gap-3">
+                  <ShieldCheck className="h-5 w-5 text-blue-600 shrink-0 mt-0.5" />
+                  <div>
+                    <strong className="block font-semibold text-blue-900 text-sm">Conta vinculada como Ajudante</strong>
+                    Apenas o Secretário titular da congregação pode transferir a responsabilidade para outro irmão.
+                  </div>
+                </div>
+              ) : settings?.responsibilityTransferred ? (
+                <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/80 text-emerald-950 space-y-2">
+                  <div className="flex items-center gap-2 text-emerald-900 font-bold text-sm">
+                    <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                    Responsabilidade Transferida com Sucesso
+                  </div>
+                  <p className="text-xs text-emerald-800 leading-relaxed">
+                    Você transferiu a titularidade da congregação para <strong>{settings.transferredToName || "o novo Secretário"}</strong>. Todos os dados foram migrados com segurança.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {/* Opção 1: Se já tiver ajudante conectado, oferecer transferência direta */}
+                  {settings?.helperId && (
+                    <div className="p-4 sm:p-5 rounded-2xl border border-indigo-200 bg-indigo-50/50 space-y-3">
+                      <div className="flex items-start justify-between gap-3 flex-wrap sm:flex-nowrap">
+                        <div className="space-y-1">
+                          <span className="inline-flex items-center text-[10px] font-extrabold uppercase tracking-wider text-indigo-800 bg-indigo-100 px-2 py-0.5 rounded-full mb-1">
+                            Ajudante Conectado
+                          </span>
+                          <h4 className="font-bold text-base text-indigo-950">
+                            Transferir função para {settings.helperName || accountsServantName || "o Servo de Contas"}
+                          </h4>
+                          <p className="text-xs text-indigo-900/80 leading-relaxed max-w-xl">
+                            Se o irmão que já é seu ajudante vai assumir como o novo Secretário, você pode transferir todo o comando diretamente para a conta dele em um clique.
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          onClick={() => setShowTransferHelperConfirm(true)}
+                          disabled={transferLoading}
+                          className="bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl h-10 px-4 font-bold text-xs gap-1.5 shrink-0 shadow-xs"
+                        >
+                          <ArrowRightLeft className="h-4 w-4" />
+                          Transferir para {settings.helperName?.split(' ')[0] || "Ajudante"}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Opção 2: Gerar link de transferência para outro irmão */}
+                  <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 bg-slate-50/70 space-y-4">
+                    <div className="flex items-start gap-3">
+                      <div className="p-2 bg-indigo-100 text-indigo-700 rounded-xl mt-0.5 shrink-0">
+                        <UserPlus className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-base text-slate-900">
+                          Transferir para outro irmão (via Link Seguro)
+                        </h4>
+                        <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                          Gere um link exclusivo e envie para o novo irmão designado. Quando ele abrir o link e aceitar, todos os registros e relatórios da congregação serão transferidos para o perfil dele.
+                        </p>
+                      </div>
+                    </div>
+
+                    {settings?.activeTransferId ? (
+                      /* Convite ativo existente */
+                      <div className="space-y-3 pt-1">
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-bold text-indigo-950 uppercase tracking-wider text-[11px]">
+                              Link de transferência ativo
+                            </span>
+                            <span className="text-amber-800 font-semibold flex items-center gap-1 text-[11px]">
+                              <Clock className="h-3 w-3 animate-spin" /> Aguardando aceitação pelo novo secretário
+                            </span>
+                          </div>
+                          <div className="flex gap-2">
+                            <Input
+                              readOnly
+                              value={transferUrl}
+                              className="bg-white text-xs font-mono h-11 rounded-xl border-indigo-200 select-all"
+                            />
+                            <Button
+                              type="button"
+                              onClick={handleCopyTransferLink}
+                              className="h-11 px-4 gap-1.5 rounded-xl font-bold bg-indigo-700 text-white hover:bg-indigo-800 shrink-0"
+                            >
+                              {copiedTransfer ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                              {copiedTransfer ? "Copiado!" : "Copiar Link"}
+                            </Button>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={handleShareTransferLink}
+                            className="text-xs h-9 gap-1.5 rounded-xl bg-white border-slate-200 text-slate-800 hover:bg-slate-100 font-semibold"
+                          >
+                            <Share2 className="h-3.5 w-3.5" />
+                            Compartilhar convite
+                          </Button>
+
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setShowCancelTransferConfirm(true)}
+                            className="text-xs h-9 text-rose-700 hover:text-rose-800 hover:bg-rose-100/50 gap-1.5 rounded-xl font-medium"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Cancelar este link
+                          </Button>
+                        </div>
+                      </div>
+                    ) : (
+                      /* Gerar novo link */
+                      <div className="pt-1">
+                        <Button
+                          type="button"
+                          onClick={handleGenerateTransferLink}
+                          disabled={transferLoading}
+                          className="bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl h-11 px-5 font-bold text-sm gap-2 shadow-xs"
+                        >
+                          {transferLoading ? (
+                            <>
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                              Gerando link...
+                            </>
+                          ) : (
+                            <>
+                              <ArrowRightLeft className="h-4 w-4" />
+                              Gerar Link de Transferência
+                            </>
+                          )}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -454,6 +1090,121 @@ export default function SettingsPage() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               Sair sem salvar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={showUnlinkConfirm} onOpenChange={setShowUnlinkConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+              Desvincular Servo de Contas?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Deseja realmente remover o vínculo com este ajudante? Ele perderá o acesso a esta congregação e você poderá gerar e enviar um novo link de convite quando quiser.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={unlinking}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction 
+              onClick={handleUnlinkHelper}
+              disabled={unlinking}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {unlinking ? "Desvinculando..." : "Sim, desvincular"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Diálogo de Confirmação de Transferência para o Ajudante */}
+      <AlertDialog open={showTransferHelperConfirm} onOpenChange={(open) => !transferLoading && setShowTransferHelperConfirm(open)}>
+        <AlertDialogContent className="max-w-md">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-indigo-950 font-bold">
+              <ArrowRightLeft className="h-5 w-5 text-indigo-600" />
+              Transferir Função de Secretário?
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-left space-y-3 pt-2 text-xs leading-relaxed text-slate-700">
+              <span className="block font-medium">
+                Você está prestes a transferir a titularidade da congregação para <strong>{settings?.helperName || accountsServantName || "o Servo de Contas"}</strong>.
+              </span>
+              <span className="block text-slate-600">
+                Todos os registros de doações de todos os anos, meses, recibos e configurações serão migrados para a conta dele. Ele passará a ser o Secretário responsável.
+              </span>
+              
+              <label className="flex items-start gap-2.5 p-3 rounded-xl border bg-slate-50 cursor-pointer text-slate-900 mt-2">
+                <input
+                  type="checkbox"
+                  checked={keepOldAsHelperDirect}
+                  onChange={(e) => setKeepOldAsHelperDirect(e.target.checked)}
+                  disabled={transferLoading}
+                  className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                />
+                <span className="text-[11px] leading-tight">
+                  <strong>Desejo continuar como Ajudante (Servo de Contas) desta congregação</strong>
+                  <br />
+                  <span className="text-slate-500">Você continuará podendo lançar contagens de reuniões para o novo secretário conferir.</span>
+                </span>
+              </label>
+
+              {transferLoading && (
+                <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 space-y-2 mt-2">
+                  <div className="flex items-center justify-between text-xs font-bold text-indigo-900">
+                    <span>{transferProgressMsg}</span>
+                    <span>{transferProgressPct}%</span>
+                  </div>
+                  <Progress value={transferProgressPct} className="h-2" />
+                </div>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="pt-2">
+            <AlertDialogCancel disabled={transferLoading}>Cancelar</AlertDialogCancel>
+            <Button
+              type="button"
+              onClick={handleTransferToCurrentHelper}
+              disabled={transferLoading}
+              className="bg-indigo-700 hover:bg-indigo-800 text-white font-bold gap-2"
+            >
+              {transferLoading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Migrando...
+                </>
+              ) : (
+                <>
+                  <ArrowRightLeft className="h-4 w-4" />
+                  Confirmar Transferência
+                </>
+              )}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Diálogo de Confirmação para Cancelar Link de Transferência */}
+      <AlertDialog open={showCancelTransferConfirm} onOpenChange={setShowCancelTransferConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+              Cancelar Convite de Transferência?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              O link de transferência gerado será invalidado imediatamente. O irmão convidado não poderá mais assumir a função por esse link.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={transferLoading}>Manter Link</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleCancelTransferLink}
+              disabled={transferLoading}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {transferLoading ? "Cancelando..." : "Sim, cancelar link"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

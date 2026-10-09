@@ -4,6 +4,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useUser, useFirestore } from "@/firebase";
+import { useTeamMembership } from "@/lib/team-store";
 import { collection, getDocs } from "firebase/firestore";
 import { Menu, Globe, Users, Wallet, ChevronLeft, ChevronRight, Calendar } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,7 @@ interface MonthlyTotal {
 export default function AnnualSummaryPage() {
   const router = useRouter();
   const { user, loading: userLoading } = useUser();
+  const { effectiveUserId, loading: teamLoading } = useTeamMembership(user?.uid);
   const firestore = useFirestore();
   const [year, setYear] = React.useState(new Date().getFullYear());
   const [data, setData] = React.useState<MonthlyTotal[]>([]);
@@ -59,7 +61,13 @@ export default function AnnualSummaryPage() {
   }, [user, userLoading, router]);
 
   React.useEffect(() => {
-    if (!user) return;
+    if (userLoading || teamLoading) return;
+    
+    const targetId = effectiveUserId || user?.uid;
+    if (!targetId || !firestore) {
+      setLoading(false);
+      return;
+    }
 
     const fetchAnnualData = async () => {
       setLoading(true);
@@ -69,7 +77,7 @@ export default function AnnualSummaryPage() {
       try {
         for (let m = 1; m <= 12; m++) {
           const monthStr = m.toString().padStart(2, '0');
-          const entriesRef = collection(firestore, 'users', user.uid, 'donations', yearStr, 'months', monthStr, 'entries');
+          const entriesRef = collection(firestore, 'users', targetId, 'donations', yearStr, 'months', monthStr, 'entries');
           const snapshot = await getDocs(entriesRef);
           
           let worldwide = 0;
@@ -92,14 +100,14 @@ export default function AnnualSummaryPage() {
         }
         setData(monthsData);
       } catch (error) {
-        console.error("Erro ao carregar dados anuais:", error);
+        console.warn("Aviso ao carregar dados anuais:", error);
       } finally {
         setLoading(false);
       }
     };
 
     fetchAnnualData();
-  }, [user, year, firestore]);
+  }, [user, userLoading, teamLoading, effectiveUserId, year, firestore]);
 
   const annualTotals = React.useMemo(() => {
     return data.reduce((acc, curr) => ({
