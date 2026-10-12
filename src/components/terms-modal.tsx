@@ -109,6 +109,7 @@ export function TermsModal({ userId }: TermsModalProps) {
               <div>
                 <h4 className="font-bold text-slate-800 text-sm mb-1">2. Finalidade</h4>
                 <p>O Controle de Donativos foi desenvolvido para auxiliar na organização, registro e acompanhamento de informações relacionadas aos donativos de congregações. O aplicativo busca facilitar o controle dos registros, conferências, auditorias internas e emissão de relatórios, oferecendo uma ferramenta prática e segura para os usuários autorizados.</p>
+                <p className="mt-2 text-slate-700 italic font-medium">"O irmão que verificou a contagem deve entregar o Recibo original ao secretário, que guardará todos os Recibos para a auditoria que é feita a cada três meses."</p>
               </div>
               <div>
                 <h4 className="font-bold text-slate-800 text-sm mb-1">3. Público-alvo</h4>

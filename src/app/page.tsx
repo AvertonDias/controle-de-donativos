@@ -17,19 +17,25 @@ import { Menu, FileDown, Eye } from "lucide-react";
 import Image from "next/image";
 import { generateAndOpenMonthlyReport, generateAndShareMonthlyReport, generateAndDownloadMonthlyReport } from "@/lib/report-generator";
 import { TermsModal } from "@/components/terms-modal";
+import { WhatsNewModal } from "@/components/whats-new-modal";
 import { checkAndTriggerReceiptReminders, requestNotificationPermission, getNotificationPermissionStatus } from "@/lib/notification-service";
 import { DashboardTour, QuickTourButton } from "@/components/dashboard-tour";
 import { useTeamMembership, linkHelperAccount, getPendingInvite, getStoredLinkedSecretary, clearPendingInvite } from "@/lib/team-store";
 import { getStoredRole } from "@/lib/role-store";
 import { useToast } from "@/hooks/use-toast";
-import { CheckCircle2, Clock } from "lucide-react";
+import { CheckCircle2, Clock, Building } from "lucide-react";
+import { 
+  sendTeamEntryCreatedNotification, 
+  sendTeamEntryConfirmedNotification, 
+  useTeamNotificationListener 
+} from "@/lib/team-notification-service";
 
 export default function Home() {
   const router = useRouter();
   const { toast } = useToast();
   const { user, loading: userLoading } = useUser();
   const firestore = useFirestore();
-  const { isHelper, effectiveUserId, loading: teamLoading } = useTeamMembership(user?.uid);
+  const { isHelper, effectiveUserId, effectiveRole, congregationName: membershipCongregation, loading: teamLoading } = useTeamMembership(user?.uid);
   const storedSecImmediate = user?.uid ? getStoredLinkedSecretary(user.uid) : null;
   const pendingInvImmediate = getPendingInvite();
   const targetUserId = (effectiveUserId && effectiveUserId !== user?.uid) 
@@ -78,22 +84,45 @@ export default function Home() {
     }
   }, [user, firestore, toast]);
 
-  const storedRole = user?.uid ? getStoredRole(user.uid) : 'secretary';
-  const isAnyHelper = isHelper || 
-    storedRole === 'accounts_servant' || 
-    Boolean(storedSecImmediate && storedSecImmediate !== user?.uid) || 
-    Boolean(pendingInvImmediate && pendingInvImmediate !== user?.uid);
+  const role = effectiveRole as ('secretary' | 'accounts_servant'); // 'accounts_servant' ou 'secretary'
+  const isSecretary = role === 'secretary';
+  const isAnyHelper = isHelper || role === 'accounts_servant' || Boolean(storedSecImmediate && storedSecImmediate !== user?.uid) || Boolean(pendingInvImmediate && pendingInvImmediate !== user?.uid);
 
   const isTeamMode = settings.workMode === 'team' || isAnyHelper;
-  const role = isAnyHelper ? 'accounts_servant' : 'secretary';
-  const isSecretary = role === 'secretary';
 
   const [selectedMonth, setSelectedMonth] = React.useState<Date>(() => new Date());
   const [mounted, setMounted] = React.useState(false);
   const [isGenerating, setIsGenerating] = React.useState(false);
   const [isSharing, setIsSharing] = React.useState(false);
   const [isTourOpen, setIsTourOpen] = React.useState(false);
+  const [isAddModalOpen, setIsAddModalOpen] = React.useState(false);
+  const [modalInitialDate, setModalInitialDate] = React.useState<string | undefined>(undefined);
+  const [modalFixedDate, setModalFixedDate] = React.useState(false);
   
+  // Cache do nome da congregação no navegador para exibir instantaneamente ao servo e secretário
+  const [cachedCongregation, setCachedCongregation] = React.useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('app_congregation_name') || '';
+    }
+    return '';
+  });
+
+  React.useEffect(() => {
+    if (settings?.congregationName) {
+      setCachedCongregation(settings.congregationName);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('app_congregation_name', settings.congregationName);
+      }
+    }
+  }, [settings?.congregationName]);
+
+  const rawCongregation = settings?.congregationName?.trim() || membershipCongregation?.trim() || cachedCongregation.trim();
+  const congregationNameDisplay = rawCongregation
+    ? (rawCongregation.toLowerCase().startsWith('congregação')
+        ? rawCongregation
+        : `Congregação ${rawCongregation}`)
+    : (isTeamMode ? 'Congregação' : '');
+
   React.useEffect(() => {
     setMounted(true);
     // Solicita permissão de notificações imediatamente ao carregar o app
@@ -102,13 +131,47 @@ export default function Home() {
 
   const { entries, addEntry, updateEntry, deleteEntry, confirmEntry, isLoaded } = useLedger(selectedMonth, targetUserId);
 
+  // Escuta notificações enviadas pela outra parte da equipe em tempo real
+  useTeamNotificationListener(
+    firestore,
+    targetUserId || user?.uid || '',
+    role,
+    isTeamMode,
+    (title, message) => {
+      toast({
+        title,
+        description: message,
+      });
+    }
+  );
+
   const handleAddEntry = (entry: any) => {
     addEntry(entry);
-    if (isAnyHelper) {
-      toast({
-        title: "Lançamento Enviado!",
-        description: "A contagem da reunião foi salva e enviada para conferência do Secretário.",
-      });
+    if (isTeamMode) {
+      const senderName = isAnyHelper
+        ? (settings?.helperName || settings?.accountsServantName || 'Servo de Contas')
+        : (settings?.secretaryName || 'Secretário');
+
+      // Notifica o outro membro da congregação
+      sendTeamEntryCreatedNotification(
+        firestore,
+        targetUserId || user?.uid || '',
+        role,
+        senderName,
+        entry
+      );
+
+      if (isAnyHelper) {
+        toast({
+          title: "Lançamento Enviado!",
+          description: "A contagem da reunião foi salva e enviada para conferência do Secretário.",
+        });
+      } else {
+        toast({
+          title: "Lançamento Enviado!",
+          description: "O recibo foi salvo e enviado para o Servo de Contas conferir e confirmar o valor.",
+        });
+      }
     } else {
       toast({
         title: "Lançamento Registrado!",
@@ -117,15 +180,35 @@ export default function Home() {
     }
   };
 
-  const pendingEntries = React.useMemo(() => {
-    return entries.filter(e => e.status === 'pending');
+  const pendingFromServant = React.useMemo(() => {
+    return entries.filter(e => e.status === 'pending' && e.createdByRole === 'accounts_servant');
+  }, [entries]);
+
+  const pendingFromSecretary = React.useMemo(() => {
+    return entries.filter(e => e.status === 'pending' && (!e.createdByRole || e.createdByRole === 'secretary'));
   }, [entries]);
 
   const handleConfirmEntry = (id: string, date: string) => {
-    confirmEntry(id, date, settings?.secretaryName || 'Secretário');
+    const confirmerName = isAnyHelper 
+      ? (settings?.helperName || settings?.accountsServantName || 'Servo de Contas')
+      : (settings?.secretaryName || 'Secretário');
+    confirmEntry(id, date, confirmerName);
+
+    if (isTeamMode) {
+      sendTeamEntryConfirmedNotification(
+        firestore,
+        targetUserId || user?.uid || '',
+        role,
+        confirmerName,
+        { id, date }
+      );
+    }
+
     toast({
       title: "Recibo Confirmado!",
-      description: "A contagem foi conferida e aprovada oficialmente no livro caixa.",
+      description: isAnyHelper 
+        ? "Você conferiu e confirmou o valor do recibo lançado pelo Secretário."
+        : "A contagem foi conferida e aprovada oficialmente no livro caixa.",
     });
   };
 
@@ -212,34 +295,47 @@ export default function Home() {
     <div className="min-h-screen pb-24 bg-background">
       <header className="fixed top-0 left-0 right-0 bg-white border-b z-[60] shadow-sm">
         <div className="px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <SidebarTrigger className="text-primary hover:bg-primary/5">
+          <div className="flex items-center gap-3 min-w-0">
+            <SidebarTrigger className="text-primary hover:bg-primary/5 shrink-0">
               <Menu className="h-6 w-6" />
             </SidebarTrigger>
-            <div className="flex items-center gap-2">
-              <div className="relative h-8 w-8 overflow-hidden rounded-lg">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="relative h-9 w-9 overflow-hidden rounded-xl shrink-0 shadow-xs">
                 <Image 
                   src="/Icon.png" 
                   alt="Logo" 
                   fill 
-                  sizes="32px"
+                  sizes="36px"
                   className="object-cover"
                 />
               </div>
-              <h1 className="text-xl sm:text-2xl font-headline font-bold text-primary tracking-tight">
-                Controle de Donativos
-              </h1>
+              <div className="flex flex-col justify-center min-w-0">
+                <h1 className="text-base sm:text-xl font-headline font-bold text-primary tracking-tight leading-none truncate">
+                  Controle de Donativos
+                </h1>
+                {congregationNameDisplay && (
+                  <span className="text-xs sm:text-sm font-bold text-primary/85 flex items-center gap-1.5 mt-0.5 truncate">
+                    <Building className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span className="truncate">{congregationNameDisplay}</span>
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
+            {isTeamMode && (
+              <span className="hidden sm:inline-flex items-center text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                {isAnyHelper ? 'Servo de Contas' : 'Secretário'}
+              </span>
+            )}
             <QuickTourButton onClick={() => setIsTourOpen(true)} />
           </div>
         </div>
       </header>
 
       <main className="max-w-5xl mx-auto px-4 pt-16 animate-in fade-in slide-in-from-bottom-4 duration-700">
-        <div className="mt-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="mt-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <MonthSelector currentDate={selectedMonth} onChange={setSelectedMonth} />
           
           <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
@@ -285,7 +381,7 @@ export default function Home() {
           </div>
           
           {/* Banner de pendências do Servo de Contas para o Secretário (Apenas no Modo Equipe) */}
-          {isTeamMode && isSecretary && pendingEntries.length > 0 && (
+          {isTeamMode && isSecretary && pendingFromServant.length > 0 && (
             <div className="mb-6 p-4 bg-amber-50/90 border border-amber-200/90 rounded-2xl flex items-center justify-between gap-3 text-amber-900 shadow-xs animate-in fade-in">
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-amber-100 rounded-xl text-amber-700">
@@ -293,12 +389,33 @@ export default function Home() {
                 </div>
                 <div>
                   <p className="text-xs sm:text-sm font-semibold">
-                    {pendingEntries.length === 1 
+                    {pendingFromServant.length === 1 
                       ? "Há 1 lançamento da reunião enviado pelo Servo de Contas aguardando sua conferência."
-                      : `Há ${pendingEntries.length} lançamentos da reunião enviados pelo Servo de Contas aguardando sua conferência.`}
+                      : `Há ${pendingFromServant.length} lançamentos da reunião enviados pelo Servo de Contas aguardando sua conferência.`}
                   </p>
                   <p className="text-[11px] text-amber-700">
                     Confira os valores na tabela abaixo e clique em "Confirmar" para oficializar no livro caixa.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Banner de recibos do Secretário para o Servo de Contas conferir (Apenas no Modo Equipe) */}
+          {isTeamMode && isAnyHelper && pendingFromSecretary.length > 0 && (
+            <div className="mb-6 p-4 bg-blue-50/90 border border-blue-200/90 rounded-2xl flex items-center justify-between gap-3 text-blue-900 shadow-xs animate-in fade-in">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-blue-100 rounded-xl text-blue-700">
+                  <Clock className="h-4 w-4" />
+                </div>
+                <div>
+                  <p className="text-xs sm:text-sm font-semibold">
+                    {pendingFromSecretary.length === 1 
+                      ? "Há 1 recibo enviado pelo Secretário aguardando sua confirmação de valor."
+                      : `Há ${pendingFromSecretary.length} recibos enviados pelo Secretário aguardando sua confirmação de valor.`}
+                  </p>
+                  <p className="text-[11px] text-blue-700">
+                    Confira se o valor está certo e clique em "Confirmar Valor" na tabela.
                   </p>
                 </div>
               </div>
@@ -324,7 +441,11 @@ export default function Home() {
                 entries={entries} 
                 selectedMonth={selectedMonth} 
                 meetingDays={settings.meetingDays}
-                onAddJustification={addEntry} 
+                onOpenAddEntry={(dateStr) => {
+                  setModalInitialDate(dateStr);
+                  setModalFixedDate(true);
+                  setIsAddModalOpen(true);
+                }} 
               />
             </div>
           </div>
@@ -336,9 +457,22 @@ export default function Home() {
         role={role}
         isTeamMode={isTeamMode}
         creatorName={isSecretary ? (settings.secretaryName || "Secretário") : (settings.accountsServantName || "Servo de Contas")}
+        {...(modalFixedDate ? {
+          open: isAddModalOpen,
+          onOpenChange: (open) => {
+            setIsAddModalOpen(open);
+            if (!open) {
+              setModalInitialDate(undefined);
+              setModalFixedDate(false);
+            }
+          }
+        } : {})}
+        initialDate={modalInitialDate}
+        fixedDate={modalFixedDate}
       />
       
       <TermsModal userId={user.uid} />
+      <WhatsNewModal userId={user?.uid} />
 
       <DashboardTour open={isTourOpen} onOpenChange={setIsTourOpen} />
       

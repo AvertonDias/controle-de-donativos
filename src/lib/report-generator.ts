@@ -22,7 +22,15 @@ function buildMonthlyReportPdf(entries: LedgerEntry[], selectedMonth: Date, sett
   
   doc.setFontSize(14);
   doc.setTextColor(100, 100, 100);
-  doc.text(`${monthName.charAt(0).toUpperCase() + monthName.slice(1)}`, 14, 30);
+  const formattedCong = settings.congregationName
+    ? (settings.congregationName.toLowerCase().startsWith('congregação')
+        ? settings.congregationName
+        : `Congregação ${settings.congregationName}`)
+    : '';
+  const titleSub = formattedCong
+    ? `${monthName.charAt(0).toUpperCase() + monthName.slice(1)} • ${formattedCong}`
+    : `${monthName.charAt(0).toUpperCase() + monthName.slice(1)}`;
+  doc.text(titleSub, 14, 30);
   
   doc.setFontSize(10);
   doc.text(`Secretário: ${settings.secretaryName || "____________________"}`, 14, 36);

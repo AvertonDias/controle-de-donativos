@@ -16,6 +16,7 @@ export interface UserSettings {
   receiptRemindersEnabled?: boolean;
   reminderTime?: string; // Horário da notificação (Padrão "11:00")
   workMode?: 'solo' | 'team'; // 'solo' = apenas secretário; 'team' = secretário + ajudante
+  congregationName?: string; // Nome da Congregação (exibido no topo da tela)
   helperId?: string;
   helperEmail?: string;
   helperName?: string;
@@ -39,6 +40,7 @@ const DEFAULT_SETTINGS: UserSettings = {
   receiptRemindersEnabled: true,
   reminderTime: "11:00",
   workMode: "solo",
+  congregationName: "",
   helperId: "",
   helperEmail: "",
   helperName: "",

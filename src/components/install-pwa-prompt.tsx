@@ -41,16 +41,30 @@ export function InstallPwaPrompt() {
   }, []);
 
   useEffect(() => {
-    // Mostra o modal apenas uma vez por "abertura" do app na sessão
     const hasBeenShownThisSession = sessionStorage.getItem('pwa-prompt-shown-session');
+    if (hasBeenShownThisSession || !user || (!deferredPrompt && !isIos)) return;
 
-    if (user && (deferredPrompt || isIos) && !hasBeenShownThisSession) {
-      const timer = setTimeout(() => {
-        setIsOpen(true);
-        sessionStorage.setItem('pwa-prompt-shown-session', 'true');
-      }, 3000);
-      return () => clearTimeout(timer);
-    }
+    const checkTourCompleted = () => {
+      const tourCompleted = localStorage.getItem('donativos_quick_tour_completed_v2');
+      if (tourCompleted) {
+        const timer = setTimeout(() => {
+          setIsOpen(true);
+          sessionStorage.setItem('pwa-prompt-shown-session', 'true');
+        }, 1500);
+        return true;
+      }
+      return false;
+    };
+
+    if (checkTourCompleted()) return;
+
+    const interval = setInterval(() => {
+      if (checkTourCompleted()) {
+        clearInterval(interval);
+      }
+    }, 2000);
+
+    return () => clearInterval(interval);
   }, [user, deferredPrompt, isIos]);
 
   const handleInstallClick = async () => {

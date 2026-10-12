@@ -32,13 +32,10 @@ interface MonthlyAuditProps {
   entries: LedgerEntry[];
   selectedMonth: Date;
   meetingDays: number[];
-  onAddJustification: (entry: { date: string; worldwideWork: number; congregation: number; observations: string }) => void;
+  onOpenAddEntry: (date: string) => void;
 }
 
-export function MonthlyAudit({ entries, selectedMonth, meetingDays, onAddJustification }: MonthlyAuditProps) {
-  const [justifyingDate, setJustifyingDate] = useState<Date | null>(null);
-  const [reason, setReason] = useState("");
-
+export function MonthlyAudit({ entries, selectedMonth, meetingDays, onOpenAddEntry }: MonthlyAuditProps) {
   const monthStart = startOfMonth(selectedMonth);
   const monthEnd = endOfMonth(selectedMonth);
   const today = startOfToday();
@@ -59,19 +56,6 @@ export function MonthlyAudit({ entries, selectedMonth, meetingDays, onAddJustifi
   const entriesWithObservations = entries.filter(e => e.observations && e.observations.trim() !== '');
 
   const allRecorded = missingDates.length === 0;
-
-  const handleSaveJustification = () => {
-    if (justifyingDate && reason) {
-      onAddJustification({
-        date: format(justifyingDate, "yyyy-MM-dd"),
-        worldwideWork: 0,
-        congregation: 0,
-        observations: reason
-      });
-      setJustifyingDate(null);
-      setReason("");
-    }
-  };
 
   const getDayNames = () => {
     const names = [
@@ -104,7 +88,7 @@ export function MonthlyAudit({ entries, selectedMonth, meetingDays, onAddJustifi
                 <div>
                   <p className="text-sm font-bold">Atenção: Existem datas passadas sem lançamentos:</p>
                   <p className="text-xs opacity-80 mt-1">
-                    Clique na data para adicionar uma justificativa ou lançamento.
+                    Clique na data para abrir o lançamento com a data já preenchida.
                   </p>
                 </div>
               </div>
@@ -115,7 +99,7 @@ export function MonthlyAudit({ entries, selectedMonth, meetingDays, onAddJustifi
                     key={idx} 
                     variant="outline" 
                     className="bg-white hover:bg-amber-100 cursor-pointer text-amber-700 border-amber-200 capitalize py-1 px-2 transition-colors flex items-center gap-2"
-                    onClick={() => setJustifyingDate(date)}
+                    onClick={() => onOpenAddEntry(format(date, "yyyy-MM-dd"))}
                   >
                     {format(date, "dd/MM eeee", { locale: ptBR })}
                     <PlusCircle className="h-3 w-3 opacity-50" />
@@ -149,39 +133,6 @@ export function MonthlyAudit({ entries, selectedMonth, meetingDays, onAddJustifi
           )}
         </CardContent>
       </Card>
-
-      <Dialog open={!!justifyingDate} onOpenChange={(open) => !open && setJustifyingDate(null)}>
-        <DialogContent className="sm:max-w-[425px]">
-          <DialogHeader>
-            <DialogTitle className="font-headline text-2xl text-primary">Justificar Ausência</DialogTitle>
-            <DialogDescription>
-              Adicione uma observação para o dia {justifyingDate && format(justifyingDate, "dd/MM eeee", { locale: ptBR })}.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="reason" className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Motivo / Observação</Label>
-              <Textarea
-                id="reason"
-                placeholder="Ex: Não houve reunião, semana do congresso..."
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                className="resize-none"
-                autoFocus
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button 
-              className="w-full bg-primary hover:bg-accent font-semibold py-6"
-              onClick={handleSaveJustification}
-              disabled={!reason.trim()}
-            >
-              Salvar Justificativa
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

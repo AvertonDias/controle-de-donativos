@@ -42,6 +42,18 @@ export function clearPendingInvite() {
   }
 }
 
+export function clearHelperMembership(userId?: string) {
+  if (typeof window === 'undefined' || !userId) return;
+  try {
+    localStorage.removeItem(`${STORAGE_SECRETARY_KEY}${userId}`);
+    localStorage.removeItem(`app_user_role_${userId}`);
+    localStorage.removeItem(STORAGE_PENDING_INVITE);
+    saveStoredRole('secretary', userId);
+  } catch (e) {
+    console.error('Erro ao limpar membership:', e);
+  }
+}
+
 export function getStoredLinkedSecretary(userId?: string): string | null {
   if (typeof window === 'undefined' || !userId) return null;
   try {
@@ -176,6 +188,12 @@ export function useTeamMembership(userId?: string) {
   const [isRoleAssistant, setIsRoleAssistant] = useState<boolean>(() => {
     return userId ? getStoredRole(userId) === 'accounts_servant' : false;
   });
+  const [congregationName, setCongregationName] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('app_congregation_name') || '';
+    }
+    return '';
+  });
   const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
@@ -218,6 +236,12 @@ export function useTeamMembership(userId?: string) {
           if (data?.role === 'accounts_servant') {
             setIsRoleAssistant(true);
             saveStoredRole('accounts_servant', userId);
+          }
+          if (data?.congregationName) {
+            setCongregationName(data.congregationName);
+            if (typeof window !== 'undefined') {
+              localStorage.setItem('app_congregation_name', data.congregationName);
+            }
           }
           if (data?.secretaryId && data.secretaryId !== userId) {
             setLinkedSecretaryId(data.secretaryId);
@@ -296,7 +320,7 @@ export function useTeamMembership(userId?: string) {
   const storedSecretary = userId ? getStoredLinkedSecretary(userId) : null;
   const storedRole = userId ? getStoredRole(userId) : 'secretary';
   const activeSecretary = (linkedSecretaryId && linkedSecretaryId !== userId) ? linkedSecretaryId : (storedSecretary && storedSecretary !== userId ? storedSecretary : null);
-  const isHelper = Boolean(activeSecretary) || isRoleAssistant || storedRole === 'accounts_servant';
+  const isHelper = Boolean(activeSecretary);
   const effectiveUserId = activeSecretary ? activeSecretary : (userId || '');
   const effectiveRole = isHelper ? 'accounts_servant' : 'secretary';
 
@@ -305,6 +329,7 @@ export function useTeamMembership(userId?: string) {
     linkedSecretaryId: activeSecretary,
     effectiveUserId,
     effectiveRole,
+    congregationName,
     loading
   };
 }

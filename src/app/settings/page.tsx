@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useUser, useFirestore } from "@/firebase";
 import { useUserSettings } from "@/lib/settings-store";
+import { doc, setDoc } from "firebase/firestore";
 import { unlinkHelperAccount, useTeamMembership, getStoredLinkedSecretary, getPendingInvite } from "@/lib/team-store";
 import { getStoredRole } from "@/lib/role-store";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,8 @@ import {
   ShieldCheck,
   ShieldAlert,
   Sparkles,
-  Loader2
+  Loader2,
+  Building
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
@@ -92,6 +94,7 @@ export default function SettingsPage() {
   const [secretaryName, setSecretaryName] = React.useState("");
   const [accountsServantName, setAccountsServantName] = React.useState("");
   const [workMode, setWorkMode] = React.useState<'solo' | 'team'>('solo');
+  const [congregationName, setCongregationName] = React.useState("");
   const [receiptRemindersEnabled, setReceiptRemindersEnabled] = React.useState(true);
   const [reminderTime, setReminderTime] = React.useState("11:00");
   const [permissionStatus, setPermissionStatus] = React.useState<string>("default");
@@ -135,6 +138,7 @@ export default function SettingsPage() {
       setSecretaryName(settings.secretaryName || "");
       setAccountsServantName(settings.accountsServantName || "");
       setWorkMode(settings.workMode || "solo");
+      setCongregationName(settings.congregationName || "");
       setReceiptRemindersEnabled(settings.receiptRemindersEnabled ?? true);
       setReminderTime(settings.reminderTime || "11:00");
     }
@@ -149,10 +153,11 @@ export default function SettingsPage() {
       secretaryName !== (settings?.secretaryName || "") ||
       accountsServantName !== (settings?.accountsServantName || "") ||
       workMode !== (settings?.workMode || "solo") ||
+      congregationName !== (settings?.congregationName || "") ||
       receiptRemindersEnabled !== (settings?.receiptRemindersEnabled ?? true) ||
       reminderTime !== (settings?.reminderTime || "11:00")
     );
-  }, [selectedDays, secretaryName, accountsServantName, workMode, receiptRemindersEnabled, reminderTime, settings]);
+  }, [selectedDays, secretaryName, accountsServantName, workMode, congregationName, receiptRemindersEnabled, reminderTime, settings]);
 
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -255,17 +260,34 @@ export default function SettingsPage() {
       return;
     }
 
+    const trimmedCongregation = congregationName.trim();
     updateSettings({ 
       meetingDays: selectedDays,
       secretaryName,
       accountsServantName,
       receiptRemindersEnabled,
       reminderTime,
-      workMode
+      workMode,
+      congregationName: trimmedCongregation
     });
+
     if (typeof window !== 'undefined') {
       (window as any).__SETTINGS_DIRTY__ = false;
+      localStorage.setItem('app_congregation_name', trimmedCongregation);
     }
+
+    // Se houver ajudante conectado, sincroniza o nome da congregação no registro do ajudante
+    if (firestore && settings?.helperId) {
+      try {
+        const helperMembershipRef = doc(firestore, 'users', settings.helperId, 'membership', 'team');
+        setDoc(helperMembershipRef, {
+          congregationName: trimmedCongregation
+        }, { merge: true }).catch(() => {});
+      } catch (e) {
+        // Ignora erro menor de sync
+      }
+    }
+
     toast({
       title: "Configurações salvas!",
       description: "As configurações foram atualizadas com sucesso.",
@@ -277,24 +299,33 @@ export default function SettingsPage() {
     ? `${window.location.origin}/register?invite=${user?.uid || ''}`
     : '';
 
+  const getInviteMessage = () => {
+    const rawCong = congregationName.trim() || settings?.congregationName?.trim() || '';
+    const formattedCong = rawCong 
+      ? (rawCong.toLowerCase().startsWith('congregação') ? rawCong : `congregação ${rawCong}`)
+      : 'congregação';
+    return `Você foi convidado para ser o Servo de Contas (Ajudante) da ${formattedCong} no aplicativo Controle de Donativos. Acesse o link para se cadastrar: ${inviteUrl}`;
+  };
+
   const handleCopyInvite = () => {
     if (!inviteUrl) return;
-    navigator.clipboard.writeText(inviteUrl);
+    const msg = getInviteMessage();
+    navigator.clipboard.writeText(msg);
     setCopiedInvite(true);
     toast({
-      title: "Link de convite copiado!",
-      description: "Envie este link para o servo de contas realizar o cadastro no aplicativo.",
+      title: "Mensagem de convite copiada!",
+      description: "A mensagem com o link foi copiada para a área de transferência.",
     });
     setTimeout(() => setCopiedInvite(false), 3000);
   };
 
   const handleShareInvite = async () => {
+    const msg = getInviteMessage();
     if (typeof navigator !== 'undefined' && (navigator as any).share) {
       try {
         await (navigator as any).share({
           title: 'Convite - Controle de Donativos',
-          text: 'Você foi convidado para ser o Servo de Contas (Ajudante) da nossa congregação no aplicativo Controle de Donativos. Acesse o link para se cadastrar:',
-          url: inviteUrl,
+          text: msg,
         });
       } catch (e) {
         // Ignora cancelamento
@@ -583,6 +614,134 @@ export default function SettingsPage() {
           <Card className="mb-6">
             <CardHeader>
               <CardTitle className="font-headline text-2xl text-primary flex items-center gap-2">
+                <Bell className="h-6 w-6" /> Lembretes em Dias de Reunião
+              </CardTitle>
+              <CardDescription>
+                Configure alertas automáticos via notificação push para lembrá-lo no dia seguinte à reunião caso nenhum recibo/donativo tenha sido registrado.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-6">
+              <div 
+                className={`flex items-center space-x-3 p-4 rounded-xl border transition-all cursor-pointer ${receiptRemindersEnabled ? 'bg-primary/5 border-primary/30 ring-1 ring-primary/20' : 'hover:bg-muted/30'}`}
+                onClick={() => setReceiptRemindersEnabled(!receiptRemindersEnabled)}
+              >
+                <Checkbox 
+                  id="receiptRemindersEnabled" 
+                  checked={receiptRemindersEnabled} 
+                  onCheckedChange={(checked) => setReceiptRemindersEnabled(!!checked)}
+                  className="h-5 w-5 pointer-events-none"
+                />
+                <div className="flex-1">
+                  <Label htmlFor="receiptRemindersEnabled" className="cursor-pointer font-bold text-base block">
+                    Ativar Lembretes de Dias de Reunião
+                  </Label>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Notificar no dia seguinte à reunião caso nenhum recibo de donativo tenha sido marcado.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="reminderTime" className="text-sm font-semibold flex items-center gap-1.5">
+                    <Clock className="h-4 w-4 text-primary" /> Horário da Notificação (No dia seguinte)
+                  </Label>
+                  <Input 
+                    id="reminderTime" 
+                    type="time" 
+                    value={reminderTime} 
+                    onChange={(e) => setReminderTime(e.target.value)} 
+                    disabled={!receiptRemindersEnabled}
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Horário em que o alerta será emitido no dia seguinte à reunião se nenhum recibo for lançado.
+                  </p>
+                </div>
+
+                <div className="space-y-2 flex flex-col justify-end">
+                  <Label className="text-sm font-semibold">Status de Permissão no Navegador</Label>
+                  <div className="flex items-center gap-2 p-2.5 rounded-md bg-muted/40 border text-sm">
+                    {permissionStatus === 'granted' ? (
+                      <>
+                        <CheckCircle className="h-4 w-4 text-emerald-600" />
+                        <span className="font-medium text-emerald-800">Permissão Concedida</span>
+                      </>
+                    ) : permissionStatus === 'denied' ? (
+                      <>
+                        <XCircle className="h-4 w-4 text-destructive" />
+                        <span className="font-medium text-destructive">Bloqueado no Navegador</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle className="h-4 w-4 text-amber-600" />
+                        <span className="font-medium text-amber-800">Pendente de Autorização</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-2 flex flex-wrap gap-3">
+                <Button 
+                  type="button" 
+                  variant={receiptRemindersEnabled ? "outline" : "default"} 
+                  onClick={handleToggleNotifications}
+                  className={receiptRemindersEnabled ? "border-amber-500/50 hover:bg-amber-500/10 text-amber-800 font-medium" : "bg-primary text-primary-foreground hover:bg-primary/90 font-medium"}
+                >
+                  <Bell className="h-4 w-4 mr-2" />
+                  {receiptRemindersEnabled ? "Desativar Notificações" : "Ativar Notificações"}
+                </Button>
+
+                <Button 
+                  type="button" 
+                  variant="secondary" 
+                  onClick={handleTestNotification}
+                  className="bg-primary/10 hover:bg-primary/20 text-primary font-semibold"
+                >
+                  <Send className="h-4 w-4 mr-2" /> Testar Notificação Push
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className={`mb-6 ${hasChanges ? "border-amber-200 shadow-md" : ""}`}>
+            <CardHeader>
+              <CardTitle className="font-headline text-2xl text-primary flex items-center gap-2">
+                <Calendar className="h-6 w-6" /> Dias de Reunião (Mínimo de 2 dias)
+              </CardTitle>
+              <CardDescription>
+                Selecione pelo menos 2 dias da semana em que sua congregação realiza reuniões. O sistema usará isso para auditar se há lançamentos nestes dias de forma precisa.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {DAYS_OF_WEEK.map((day) => (
+                  <div 
+                    key={day.id} 
+                    className={`flex items-center space-x-3 p-4 rounded-xl border transition-all cursor-pointer ${selectedDays.includes(day.id) ? 'bg-primary/5 border-primary/30 ring-1 ring-primary/20' : 'hover:bg-muted/30'}`} 
+                    onClick={() => toggleDay(day.id)}
+                  >
+                    <Checkbox 
+                      id={`day-${day.id}`} 
+                      checked={selectedDays.includes(day.id)} 
+                      onCheckedChange={() => toggleDay(day.id)}
+                      className="h-5 w-5 pointer-events-none"
+                    />
+                    <Label 
+                      htmlFor={`day-${day.id}`} 
+                      className="flex-1 cursor-pointer font-bold text-base"
+                    >
+                      {day.label}
+                    </Label>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="mb-6">
+            <CardHeader>
+              <CardTitle className="font-headline text-2xl text-primary flex items-center gap-2">
                 <Users className="h-6 w-6" /> Modo de Trabalho da Congregação
               </CardTitle>
               <CardDescription>
@@ -647,9 +806,46 @@ export default function SettingsPage() {
                 </button>
               </div>
 
-              {/* Seção de Convite e Status do Ajudante quando Modo Equipe estiver selecionado */}
+              {/* Seção de Nome da Congregação e Convite/Status do Ajudante quando Modo Equipe estiver selecionado */}
               {workMode === 'team' && (
-                <div className="pt-2 animate-in fade-in slide-in-from-top-2 duration-300">
+                <div className="pt-2 space-y-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                  {/* Campo de Nome da Congregação */}
+                  <div className="p-4 sm:p-5 rounded-2xl border border-primary/20 bg-primary/5 space-y-3 shadow-xs">
+                    <div className="flex items-center gap-3">
+                      <div className="p-2.5 bg-primary/10 text-primary rounded-xl shrink-0">
+                        <Building className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <Label htmlFor="congregationName" className="font-bold text-base text-foreground cursor-pointer block">
+                          Nome da Congregação
+                        </Label>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Aparecerá com destaque no topo da tela inicial do aplicativo para você e seu ajudante.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5 pt-1">
+                      <div className="relative flex items-center">
+                        <span className="absolute left-3.5 text-xs font-bold text-primary select-none pointer-events-none">
+                          Congregação
+                        </span>
+                        <Input
+                          id="congregationName"
+                          value={congregationName}
+                          onChange={(e) => setCongregationName(e.target.value)}
+                          placeholder="Ex: Central, Vila Mariana, Jardim América..."
+                          className="pl-28 font-semibold h-11 bg-white border-primary/20 focus-visible:ring-primary/30"
+                        />
+                      </div>
+                      {congregationName.trim() && (
+                        <p className="text-[11px] text-primary font-semibold pl-1">
+                          Aparecerá no topo da tela inicial como: <span className="bg-primary/10 px-2 py-0.5 rounded-md font-bold">Congregação {congregationName.replace(/^congrega[çc][ãa]o\s+/i, '').trim()}</span>
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
                   {settings?.helperId ? (
                     /* Ajudante Conectado com Sucesso */
                     <div className="p-4 sm:p-5 rounded-2xl border border-emerald-200 bg-emerald-50/70 text-emerald-950 space-y-4 shadow-xs">
@@ -779,7 +975,7 @@ export default function SettingsPage() {
             </CardContent>
           </Card>
 
-          {/* Card de Transferência de Responsabilidade */}
+          {/* Card de Transferência de Responsabilidade (Último) */}
           <Card className="mb-6 border-indigo-200/70 shadow-xs overflow-hidden">
             <CardHeader className="bg-gradient-to-r from-indigo-50/60 via-background to-transparent pb-4">
               <CardTitle className="font-headline text-2xl text-indigo-950 flex items-center gap-2">
@@ -933,134 +1129,6 @@ export default function SettingsPage() {
                   </div>
                 </div>
               )}
-            </CardContent>
-          </Card>
-
-          <Card>
-            <CardHeader>
-              <CardTitle className="font-headline text-2xl text-primary flex items-center gap-2">
-                <Bell className="h-6 w-6" /> Lembretes em Dias de Reunião
-              </CardTitle>
-              <CardDescription>
-                Configure alertas automáticos via notificação push para lembrá-lo no dia seguinte à reunião caso nenhum recibo/donativo tenha sido registrado.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <div 
-                className={`flex items-center space-x-3 p-4 rounded-xl border transition-all cursor-pointer ${receiptRemindersEnabled ? 'bg-primary/5 border-primary/30 ring-1 ring-primary/20' : 'hover:bg-muted/30'}`}
-                onClick={() => setReceiptRemindersEnabled(!receiptRemindersEnabled)}
-              >
-                <Checkbox 
-                  id="receiptRemindersEnabled" 
-                  checked={receiptRemindersEnabled} 
-                  onCheckedChange={(checked) => setReceiptRemindersEnabled(!!checked)}
-                  className="h-5 w-5 pointer-events-none"
-                />
-                <div className="flex-1">
-                  <Label htmlFor="receiptRemindersEnabled" className="cursor-pointer font-bold text-base block">
-                    Ativar Lembretes de Dias de Reunião
-                  </Label>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    Notificar no dia seguinte à reunião caso nenhum recibo de donativo tenha sido marcado.
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="reminderTime" className="text-sm font-semibold flex items-center gap-1.5">
-                    <Clock className="h-4 w-4 text-primary" /> Horário da Notificação (No dia seguinte)
-                  </Label>
-                  <Input 
-                    id="reminderTime" 
-                    type="time" 
-                    value={reminderTime} 
-                    onChange={(e) => setReminderTime(e.target.value)} 
-                    disabled={!receiptRemindersEnabled}
-                  />
-                  <p className="text-[11px] text-muted-foreground">
-                    Horário em que o alerta será emitido no dia seguinte à reunião se nenhum recibo for lançado.
-                  </p>
-                </div>
-
-                <div className="space-y-2 flex flex-col justify-end">
-                  <Label className="text-sm font-semibold">Status de Permissão no Navegador</Label>
-                  <div className="flex items-center gap-2 p-2.5 rounded-md bg-muted/40 border text-sm">
-                    {permissionStatus === 'granted' ? (
-                      <>
-                        <CheckCircle className="h-4 w-4 text-emerald-600" />
-                        <span className="font-medium text-emerald-800">Permissão Concedida</span>
-                      </>
-                    ) : permissionStatus === 'denied' ? (
-                      <>
-                        <XCircle className="h-4 w-4 text-destructive" />
-                        <span className="font-medium text-destructive">Bloqueado no Navegador</span>
-                      </>
-                    ) : (
-                      <>
-                        <AlertTriangle className="h-4 w-4 text-amber-600" />
-                        <span className="font-medium text-amber-800">Pendente de Autorização</span>
-                      </>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-2 flex flex-wrap gap-3">
-                <Button 
-                  type="button" 
-                  variant={receiptRemindersEnabled ? "outline" : "default"} 
-                  onClick={handleToggleNotifications}
-                  className={receiptRemindersEnabled ? "border-amber-500/50 hover:bg-amber-500/10 text-amber-800 font-medium" : "bg-primary text-primary-foreground hover:bg-primary/90 font-medium"}
-                >
-                  <Bell className="h-4 w-4 mr-2" />
-                  {receiptRemindersEnabled ? "Desativar Notificações" : "Ativar Notificações"}
-                </Button>
-
-                <Button 
-                  type="button" 
-                  variant="secondary" 
-                  onClick={handleTestNotification}
-                  className="bg-primary/10 hover:bg-primary/20 text-primary font-semibold"
-                >
-                  <Send className="h-4 w-4 mr-2" /> Testar Notificação Push
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className={hasChanges ? "border-amber-200 shadow-md" : ""}>
-            <CardHeader>
-              <CardTitle className="font-headline text-2xl text-primary flex items-center gap-2">
-                <Calendar className="h-6 w-6" /> Dias de Reunião (Mínimo de 2 dias)
-              </CardTitle>
-              <CardDescription>
-                Selecione pelo menos 2 dias da semana em que sua congregação realiza reuniões. O sistema usará isso para auditar se há lançamentos nestes dias de forma precisa.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {DAYS_OF_WEEK.map((day) => (
-                  <div 
-                    key={day.id} 
-                    className={`flex items-center space-x-3 p-4 rounded-xl border transition-all cursor-pointer ${selectedDays.includes(day.id) ? 'bg-primary/5 border-primary/30 ring-1 ring-primary/20' : 'hover:bg-muted/30'}`} 
-                    onClick={() => toggleDay(day.id)}
-                  >
-                    <Checkbox 
-                      id={`day-${day.id}`} 
-                      checked={selectedDays.includes(day.id)} 
-                      onCheckedChange={() => toggleDay(day.id)}
-                      className="h-5 w-5 pointer-events-none"
-                    />
-                    <Label 
-                      htmlFor={`day-${day.id}`} 
-                      className="flex-1 cursor-pointer font-bold text-base"
-                    >
-                      {day.label}
-                    </Label>
-                  </div>
-                ))}
-              </div>
             </CardContent>
           </Card>
         </div>

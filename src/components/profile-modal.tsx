@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { useUserSettings } from '@/lib/settings-store';
+import { useTeamMembership, clearHelperMembership } from '@/lib/team-store';
 
 interface ProfileModalProps {
   user: User;
@@ -43,6 +44,7 @@ export function ProfileModal({ user, open, onOpenChange }: ProfileModalProps) {
   const { toast } = useToast();
   const auth = useAuth();
   const firestore = useFirestore();
+  const { isHelper } = useTeamMembership(user.uid);
 
   // Atualiza o nome local quando o usuário do firebase mudar
   React.useEffect(() => {
@@ -195,15 +197,15 @@ export function ProfileModal({ user, open, onOpenChange }: ProfileModalProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[425px]">
-        <form onSubmit={handleUpdate}>
-          <DialogHeader>
+      <DialogContent className="sm:max-w-[425px] max-h-[90vh] flex flex-col p-6">
+        <form onSubmit={handleUpdate} className="flex flex-col h-full overflow-hidden">
+          <DialogHeader className="shrink-0 pb-2">
             <DialogTitle className="font-headline text-2xl text-primary">Configurar Perfil</DialogTitle>
             <DialogDescription>
               Atualize suas informações básicas de conta.
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-6 py-6">
+          <div className="grid gap-6 py-4 overflow-y-auto flex-1 pr-1">
             <div className="space-y-2">
               <Label htmlFor="profile-name" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Nome Completo</Label>
               <Input
@@ -237,6 +239,8 @@ export function ProfileModal({ user, open, onOpenChange }: ProfileModalProps) {
                 </div>
               </div>
             )}
+
+
             <div className="space-y-4 border-t pt-4">
               <div className="flex flex-col gap-1">
                 <h4 className="text-sm font-bold text-primary">Segurança</h4>
@@ -367,7 +371,7 @@ export function ProfileModal({ user, open, onOpenChange }: ProfileModalProps) {
               )}
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="shrink-0 pt-3 border-t">
             <Button type="submit" className="w-full bg-primary hover:bg-accent font-bold py-6 shadow-lg shadow-primary/20" disabled={loading}>
               {loading ? 'Salvando...' : 'Salvar Alterações'}
             </Button>

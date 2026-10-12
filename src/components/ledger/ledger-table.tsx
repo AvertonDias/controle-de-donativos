@@ -52,7 +52,27 @@ export function LedgerTable({ entries, onDelete, onUpdate, onConfirm, role = 'se
   const [editingEntry, setEditingEntry] = useState<LedgerEntry | null>(null);
   const [entryToDelete, setEntryToDelete] = useState<LedgerEntry | null>(null);
   const [sortConfig, setSortConfig] = useState<SortConfig>(null);
-  const isAssistant = isTeamMode && role === 'accounts_servant';
+  const isAssistant = role === 'accounts_servant';
+
+  const handleStartEdit = (entry: LedgerEntry) => {
+    // Se for o Servo de Contas, só pode editar se estiver pendente e tiver sido criado por ele
+    if (isAssistant && (entry.status === 'confirmed' || !entry.status || entry.createdByRole !== 'accounts_servant')) {
+      return;
+    }
+    setEditingEntry(entry);
+  };
+
+  const confirmDelete = () => {
+    if (entryToDelete) {
+      // Bloqueia exclusão de lançamento confirmado pelo Servo
+      if (isAssistant && (entryToDelete.status === 'confirmed' || !entryToDelete.status || entryToDelete.createdByRole !== 'accounts_servant')) {
+        setEntryToDelete(null);
+        return;
+      }
+      onDelete(entryToDelete.id, entryToDelete.date);
+      setEntryToDelete(null);
+    }
+  };
 
   const formatCurrency = (value: number) => {
     return new Intl.NumberFormat('pt-BR', {
@@ -99,13 +119,6 @@ export function LedgerTable({ entries, onDelete, onUpdate, onConfirm, role = 'se
     );
   };
 
-  const confirmDelete = () => {
-    if (entryToDelete) {
-      onDelete(entryToDelete.id, entryToDelete.date);
-      setEntryToDelete(null);
-    }
-  };
-
   if (entries.length === 0) {
     return (
       <div className="p-12 text-center bg-card rounded-xl border border-dashed border-muted-foreground/30 text-muted-foreground">
@@ -121,6 +134,15 @@ export function LedgerTable({ entries, onDelete, onUpdate, onConfirm, role = 'se
       <div className="grid grid-cols-1 gap-4 md:hidden">
         {sortedEntries.map((entry) => {
           const isPending = isTeamMode && entry.status === 'pending';
+          const isEntryFromAssistant = entry.createdByRole === 'accounts_servant';
+          const isEntryFromSecretary = !entry.createdByRole || entry.createdByRole === 'secretary';
+
+          const canConfirmThisEntry = isPending && onConfirm && (
+            (isEntryFromAssistant && !isAssistant) || 
+            (isEntryFromSecretary && isAssistant)
+          );
+
+          const canAlterEntry = !isAssistant || (isPending && isEntryFromAssistant);
 
           return (
             <Card key={entry.id} className="overflow-hidden border-primary/10 shadow-sm">
@@ -130,11 +152,25 @@ export function LedgerTable({ entries, onDelete, onUpdate, onConfirm, role = 'se
                     <span className="font-headline font-bold text-lg text-primary capitalize">
                       {format(parseISO(entry.date), "dd/MM eeee", { locale: ptBR })}
                     </span>
-                    {isPending && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 mt-1 w-fit">
-                        <Clock className="h-3 w-3 text-amber-600" />
-                        Aguardando confirmação
-                      </span>
+                    {isPending ? (
+                      isEntryFromAssistant ? (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 mt-1 w-fit">
+                          <Clock className="h-3 w-3 text-amber-600" />
+                          {!isAssistant ? "Aguardando sua conferência" : "Aguardando conferência do Secretário"}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200 mt-1 w-fit">
+                          <Clock className="h-3 w-3 text-blue-600" />
+                          {isAssistant ? "Confirme se o valor está correto" : "Aguardando confirmação do Servo de Contas"}
+                        </span>
+                      )
+                    ) : (
+                      isTeamMode && (
+                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 mt-1 w-fit">
+                          <CheckCircle2 className="h-3 w-3 text-emerald-600" />
+                          Aprovado
+                        </span>
+                      )
                     )}
                     {entry.observations && (
                       <span className="text-xs text-muted-foreground italic mt-1 line-clamp-2">
@@ -143,8 +179,8 @@ export function LedgerTable({ entries, onDelete, onUpdate, onConfirm, role = 'se
                     )}
                   </div>
                   <div className="flex items-center gap-1">
-                    {/* Botão de confirmação no modo equipe - exclusivo para o Secretário */}
-                    {isPending && !isAssistant && onConfirm && (
+                    {/* Botão de confirmação bidirecional no modo equipe */}
+                    {canConfirmThisEntry && (
                       <Button
                         variant="outline"
                         size="sm"
@@ -152,26 +188,50 @@ export function LedgerTable({ entries, onDelete, onUpdate, onConfirm, role = 'se
                         onClick={() => onConfirm(entry.id, entry.date)}
                       >
                         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                        Confirmar
+                        {isAssistant ? "Confirmar Valor" : "Confirmar"}
                       </Button>
                     )}
 
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-muted-foreground hover:text-primary"
-                      onClick={() => setEditingEntry(entry)}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-8 w-8 text-destructive"
-                      onClick={() => setEntryToDelete(entry)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    {canAlterEntry ? (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-muted-foreground hover:text-primary"
+                          onClick={() => handleStartEdit(entry)}
+                          title="Editar lançamento"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-destructive"
+                          onClick={() => setEntryToDelete(entry)}
+                          title="Excluir lançamento"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </>
+                    ) : isAssistant ? (
+                      <TooltipProvider>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <div className="flex items-center gap-1 px-2 py-1 bg-muted/60 rounded-lg text-muted-foreground/70 cursor-not-allowed select-none">
+                              <Lock className="h-3.5 w-3.5" />
+                              <span className="text-[10px] font-semibold">Confirmado</span>
+                            </div>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            <p className="text-xs">
+                              {isPending
+                                ? "Lançamento do Secretário. O ajudante não pode alterar."
+                                : "Lançamento já confirmado. Apenas o Secretário pode alterar."}
+                            </p>
+                          </TooltipContent>
+                        </Tooltip>
+                      </TooltipProvider>
+                    ) : null}
                   </div>
                 </div>
 
@@ -249,18 +309,40 @@ export function LedgerTable({ entries, onDelete, onUpdate, onConfirm, role = 'se
           <TableBody>
             {sortedEntries.map((entry) => {
               const isPending = isTeamMode && entry.status === 'pending';
-              const isLockedForAssistant = isAssistant && !isPending;
+              const isEntryFromAssistant = entry.createdByRole === 'accounts_servant';
+              const isEntryFromSecretary = !entry.createdByRole || entry.createdByRole === 'secretary';
+
+              const canConfirmThisEntry = isPending && onConfirm && (
+                (isEntryFromAssistant && !isAssistant) || 
+                (isEntryFromSecretary && isAssistant)
+              );
+
+              const canAlterEntry = !isAssistant || (isPending && isEntryFromAssistant);
 
               return (
                 <TableRow key={entry.id} className="animate-slide-up hover:bg-muted/30 transition-colors">
                   <TableCell className="font-medium whitespace-nowrap capitalize">
                     <div className="flex flex-col">
                       <span>{format(parseISO(entry.date), "dd/MM eeee", { locale: ptBR })}</span>
-                      {isPending && (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 mt-1 w-fit">
-                          <Clock className="h-2.5 w-2.5 text-amber-600" />
-                          Aguardando confirmação
-                        </span>
+                      {isPending ? (
+                        isEntryFromAssistant ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200 mt-1 w-fit">
+                            <Clock className="h-2.5 w-2.5 text-amber-600" />
+                            {!isAssistant ? "Aguardando sua conferência" : "Aguardando conferência do Secretário"}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full border border-blue-200 mt-1 w-fit">
+                            <Clock className="h-2.5 w-2.5 text-blue-600" />
+                            {isAssistant ? "Confirme se o valor está correto" : "Aguardando confirmação do Servo de Contas"}
+                          </span>
+                        )
+                      ) : (
+                        isTeamMode && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 mt-1 w-fit">
+                            <CheckCircle2 className="h-2.5 w-2.5 text-emerald-600" />
+                            Aprovado
+                          </span>
+                        )
                       )}
                       {entry.observations && (
                         <span className="text-[10px] text-muted-foreground font-normal italic line-clamp-1 max-w-[150px]">
@@ -276,8 +358,8 @@ export function LedgerTable({ entries, onDelete, onUpdate, onConfirm, role = 'se
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center justify-center gap-1">
-                      {/* Botão de confirmação no modo equipe - exclusivo para o Secretário */}
-                      {isPending && !isAssistant && onConfirm && (
+                      {/* Botão de confirmação bidirecional no modo equipe */}
+                      {canConfirmThisEntry && (
                         <Button
                           variant="outline"
                           size="sm"
@@ -285,7 +367,7 @@ export function LedgerTable({ entries, onDelete, onUpdate, onConfirm, role = 'se
                           onClick={() => onConfirm(entry.id, entry.date)}
                         >
                           <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                          Confirmar
+                          {isAssistant ? "Confirmar Valor" : "Confirmar"}
                         </Button>
                       )}
 
@@ -304,22 +386,46 @@ export function LedgerTable({ entries, onDelete, onUpdate, onConfirm, role = 'se
                         </TooltipProvider>
                       )}
 
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-muted-foreground hover:text-primary transition-colors"
-                        onClick={() => setEditingEntry(entry)}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-muted-foreground hover:text-destructive transition-colors"
-                        onClick={() => setEntryToDelete(entry)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      {canAlterEntry ? (
+                        <>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground hover:text-primary transition-colors"
+                            onClick={() => handleStartEdit(entry)}
+                            title="Editar lançamento"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-muted-foreground hover:text-destructive transition-colors"
+                            onClick={() => setEntryToDelete(entry)}
+                            title="Excluir lançamento"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </>
+                      ) : isAssistant ? (
+                        <TooltipProvider>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <div className="flex items-center gap-1 px-2 py-1 bg-muted/60 rounded-lg text-muted-foreground/70 cursor-not-allowed select-none">
+                                <Lock className="h-3.5 w-3.5" />
+                                <span className="text-[10px] font-semibold">Confirmado</span>
+                              </div>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              <p className="text-xs">
+                                {isPending
+                                  ? "Lançamento do Secretário. O ajudante não pode alterar."
+                                  : "Lançamento já confirmado. Apenas o Secretário pode alterar."}
+                              </p>
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      ) : null}
                     </div>
                   </TableCell>
                 </TableRow>

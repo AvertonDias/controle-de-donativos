@@ -397,6 +397,7 @@ export default function RegisterPage() {
             <div>
               <h4 className="font-bold text-slate-800 text-sm mb-1">2. Objetivo</h4>
               <p>O aplicativo Controle de Donativos foi desenvolvido para fornecer ferramentas práticas de gestão financeira consolidada para congregações locais, facilitando o registro do livro-caixa, entradas de donativos, despesas e emissão de relatórios de auditoria financeira mensal e anual de forma segura.</p>
+              <p className="mt-2 text-slate-700 italic font-medium">"O irmão que verificou a contagem deve entregar o Recibo original ao secretário, que guardará todos os Recibos para a auditoria que é feita a cada três meses."</p>
             </div>
 
             <div>
