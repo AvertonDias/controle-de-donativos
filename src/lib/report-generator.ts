@@ -8,12 +8,29 @@ import { ptBR } from 'date-fns/locale';
 import { LedgerEntry } from './ledger-store';
 import { UserSettings } from './settings-store';
 
-function buildMonthlyReportPdf(entries: LedgerEntry[], selectedMonth: Date, settings: UserSettings): jsPDF {
+function buildMonthlyReportPdf(
+  entries: LedgerEntry[], 
+  selectedMonth: Date, 
+  settings: UserSettings,
+  isDraft: boolean = false
+): jsPDF {
   const doc = new jsPDF();
   const monthName = format(selectedMonth, "MMMM 'de' yyyy", { locale: ptBR });
   
+  // Se houver recibos pendentes, garante que o relatório é tratado como rascunho
+  const hasPending = entries.some(e => e.status === 'pending');
+  const shouldRenderDraft = isDraft || hasPending;
+
   // Configuração de Estilo
   const primaryColor = [74, 58, 255]; // Roxo do tema
+
+  // Alerta superior se for rascunho
+  if (shouldRenderDraft) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(220, 38, 38);
+    doc.text('DOCUMENTO PROVISÓRIO • RASCUNHO (HÁ RECIBOS PENDENTES DE CONFIRMAÇÃO)', 105, 8, { align: 'center' });
+  }
 
   // Título e Cabeçalho
   doc.setFontSize(22);
@@ -35,7 +52,7 @@ function buildMonthlyReportPdf(entries: LedgerEntry[], selectedMonth: Date, sett
   doc.setFontSize(10);
   doc.text(`Secretário: ${settings.secretaryName || "____________________"}`, 14, 36);
   doc.text(`Servo de Contas: ${settings.accountsServantName || "____________________"}`, 14, 42);
-  doc.text(`Gerado em: ${format(new Date(), "dd/MM/yyyy 'às' HH:mm")}`, 14, 48);
+  doc.text(`Gerado em: ${format(new Date(), "dd/MM/yyyy 'às' HH:mm")}${shouldRenderDraft ? ' [RASCUNHO]' : ''}`, 14, 48);
 
   // Espaço para assinaturas
   doc.text('__________________________', 35, 75);
@@ -102,23 +119,61 @@ function buildMonthlyReportPdf(entries: LedgerEntry[], selectedMonth: Date, sett
     theme: 'grid'
   });
 
-  // Footer com número de páginas
+  // Footer com número de páginas e Marca D'Água de Rascunho em todas as páginas
   const pageCount = (doc as any).internal.getNumberOfPages();
   for (let i = 1; i <= pageCount; i++) {
     doc.setPage(i);
+
+    // Marca d'água RASCUNHO caso haja pendências
+    if (shouldRenderDraft) {
+      if (typeof (doc as any).saveGraphicsState === 'function') {
+        try {
+          (doc as any).saveGraphicsState();
+          if ((doc as any).GState) {
+            (doc as any).setGState(new (doc as any).GState({ opacity: 0.16 }));
+          }
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(62);
+          doc.setTextColor(220, 38, 38);
+          doc.text('RASCUNHO', 105, 150, { angle: 45, align: 'center' });
+          (doc as any).restoreGraphicsState();
+        } catch {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(62);
+          doc.setTextColor(245, 215, 215);
+          doc.text('RASCUNHO', 105, 150, { angle: 45, align: 'center' });
+        }
+      } else {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(62);
+        doc.setTextColor(245, 215, 215);
+        doc.text('RASCUNHO', 105, 150, { angle: 45, align: 'center' });
+      }
+    }
+
+    doc.setFont('helvetica', 'normal');
     doc.setFontSize(8);
     doc.setTextColor(150, 150, 150);
-    doc.text(`Página ${i} de ${pageCount} - Controle de Donativos`, 14, doc.internal.pageSize.height - 10);
+    doc.text(
+      `Página ${i} de ${pageCount} - Controle de Donativos${shouldRenderDraft ? ' [RASCUNHO]' : ''}`, 
+      14, 
+      doc.internal.pageSize.height - 10
+    );
   }
 
   return doc;
 }
 
-export function generateAndOpenMonthlyReport(entries: LedgerEntry[], selectedMonth: Date, settings: UserSettings) {
-  const doc = buildMonthlyReportPdf(entries, selectedMonth, settings);
+export function generateAndOpenMonthlyReport(
+  entries: LedgerEntry[], 
+  selectedMonth: Date, 
+  settings: UserSettings,
+  isDraft: boolean = false
+) {
+  const doc = buildMonthlyReportPdf(entries, selectedMonth, settings, isDraft);
   const monthName = format(selectedMonth, "MMMM 'de' yyyy", { locale: ptBR });
   const pdfOutput = doc.output('blob');
-  const fileName = `Relatorio-Donativos-${monthName.replace(/ /g, '-')}.pdf`;
+  const fileName = `Relatorio-Donativos-${monthName.replace(/ /g, '-')}${isDraft ? '-RASCUNHO' : ''}.pdf`;
 
   try {
     const pdfUrl = URL.createObjectURL(pdfOutput);
@@ -134,18 +189,28 @@ export function generateAndOpenMonthlyReport(entries: LedgerEntry[], selectedMon
   }
 }
 
-export function generateAndDownloadMonthlyReport(entries: LedgerEntry[], selectedMonth: Date, settings: UserSettings) {
-  const doc = buildMonthlyReportPdf(entries, selectedMonth, settings);
+export function generateAndDownloadMonthlyReport(
+  entries: LedgerEntry[], 
+  selectedMonth: Date, 
+  settings: UserSettings,
+  isDraft: boolean = false
+) {
+  const doc = buildMonthlyReportPdf(entries, selectedMonth, settings, isDraft);
   const monthName = format(selectedMonth, "MMMM 'de' yyyy", { locale: ptBR });
-  const fileName = `Relatorio-Donativos-${monthName.replace(/ /g, '-')}.pdf`;
+  const fileName = `Relatorio-Donativos-${monthName.replace(/ /g, '-')}${isDraft ? '-RASCUNHO' : ''}.pdf`;
   doc.save(fileName);
 }
 
-export async function generateAndShareMonthlyReport(entries: LedgerEntry[], selectedMonth: Date, settings: UserSettings) {
-  const doc = buildMonthlyReportPdf(entries, selectedMonth, settings);
+export async function generateAndShareMonthlyReport(
+  entries: LedgerEntry[], 
+  selectedMonth: Date, 
+  settings: UserSettings,
+  isDraft: boolean = false
+) {
+  const doc = buildMonthlyReportPdf(entries, selectedMonth, settings, isDraft);
   const monthName = format(selectedMonth, "MMMM 'de' yyyy", { locale: ptBR });
   const pdfOutput = doc.output('blob');
-  const fileName = `Relatorio-Donativos-${monthName.replace(/ /g, '-')}.pdf`;
+  const fileName = `Relatorio-Donativos-${monthName.replace(/ /g, '-')}${isDraft ? '-RASCUNHO' : ''}.pdf`;
 
   if (typeof navigator !== 'undefined' && navigator.share) {
     try {
@@ -153,8 +218,8 @@ export async function generateAndShareMonthlyReport(entries: LedgerEntry[], sele
       
       await navigator.share({
         files: [file],
-        title: `Conferência dos recibos - ${monthName}`,
-        text: `Relatório detalhado de donativos de ${monthName}.`,
+        title: `Conferência dos recibos - ${monthName}${isDraft ? ' (Rascunho)' : ''}`,
+        text: `Relatório detalhado de donativos de ${monthName}${isDraft ? ' (Versão Rascunho - com recibos pendentes)' : ''}.`,
       });
       return;
     } catch (err) {

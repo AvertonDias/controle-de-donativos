@@ -23,7 +23,17 @@ import { DashboardTour, QuickTourButton } from "@/components/dashboard-tour";
 import { useTeamMembership, linkHelperAccount, getPendingInvite, getStoredLinkedSecretary, clearPendingInvite } from "@/lib/team-store";
 import { getStoredRole } from "@/lib/role-store";
 import { useToast } from "@/hooks/use-toast";
-import { CheckCircle2, Clock, Building } from "lucide-react";
+import { CheckCircle2, Clock, Building, AlertTriangle } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { 
   sendTeamEntryCreatedNotification, 
   sendTeamEntryConfirmedNotification, 
@@ -98,6 +108,8 @@ export default function Home() {
   const [isAddModalOpen, setIsAddModalOpen] = React.useState(false);
   const [modalInitialDate, setModalInitialDate] = React.useState<string | undefined>(undefined);
   const [modalFixedDate, setModalFixedDate] = React.useState(false);
+  const [reportPendingModalOpen, setReportPendingModalOpen] = React.useState(false);
+  const [pendingReportAction, setPendingReportAction] = React.useState<'open' | 'download' | null>(null);
   
   // Cache do nome da congregação no navegador para exibir instantaneamente ao servo e secretário
   const [cachedCongregation, setCachedCongregation] = React.useState<string>(() => {
@@ -249,32 +261,58 @@ export default function Home() {
     );
   }, [entries]);
 
-  const handleDownloadReport = () => {
+  const pendingReceiptsCount = React.useMemo(() => {
+    return entries.filter(e => e.status === 'pending').length;
+  }, [entries]);
+
+  const executeDownloadReport = (isDraft: boolean = false) => {
     if (!user || entries.length === 0 || !settings) return;
     setIsGenerating(true);
     try {
       generateAndDownloadMonthlyReport(
         entries, 
         selectedMonth, 
-        settings
+        settings,
+        isDraft
       );
     } finally {
       setIsGenerating(false);
     }
   };
 
-  const handleOpenReport = () => {
+  const executeOpenReport = (isDraft: boolean = false) => {
     if (!user || entries.length === 0 || !settings) return;
     setIsSharing(true);
     try {
       generateAndOpenMonthlyReport(
         entries, 
         selectedMonth, 
-        settings
+        settings,
+        isDraft
       );
     } finally {
       setIsSharing(false);
     }
+  };
+
+  const handleDownloadReport = () => {
+    if (!user || entries.length === 0 || !settings) return;
+    if (pendingReceiptsCount > 0) {
+      setPendingReportAction('download');
+      setReportPendingModalOpen(true);
+      return;
+    }
+    executeDownloadReport(false);
+  };
+
+  const handleOpenReport = () => {
+    if (!user || entries.length === 0 || !settings) return;
+    if (pendingReceiptsCount > 0) {
+      setPendingReportAction('open');
+      setReportPendingModalOpen(true);
+      return;
+    }
+    executeOpenReport(false);
   };
 
   if (!mounted || userLoading || !user) {
@@ -475,6 +513,60 @@ export default function Home() {
       <WhatsNewModal userId={user?.uid} />
 
       <DashboardTour open={isTourOpen} onOpenChange={setIsTourOpen} />
+
+      {/* Confirmação quando há recibos pendentes ao gerar relatório */}
+      <AlertDialog open={reportPendingModalOpen} onOpenChange={setReportPendingModalOpen}>
+        <AlertDialogContent className="sm:max-w-[460px]">
+          <AlertDialogHeader>
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100 text-amber-600 mb-2">
+              <AlertTriangle className="h-6 w-6" />
+            </div>
+            <AlertDialogTitle className="text-center font-headline text-xl text-foreground">
+              Ainda existem recibos pendentes de confirmação
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="text-center text-sm text-muted-foreground space-y-3 pt-2">
+                <p>
+                  Ainda existem <strong className="text-amber-700 font-semibold">{pendingReceiptsCount} {pendingReceiptsCount === 1 ? 'recibo pendente' : 'recibos pendentes'}</strong> de confirmação neste período (aguardando conferência do Secretário ou do Servo de Contas).
+                </p>
+                <div className="p-3 bg-amber-50 border border-amber-200/80 rounded-xl text-left text-xs text-amber-900 space-y-1">
+                  <p className="font-semibold flex items-center gap-1.5">
+                    <span className="inline-block w-2 h-2 rounded-full bg-amber-500 animate-pulse" />
+                    Aviso de Folha Provisória:
+                  </p>
+                  <p>
+                    A folha do relatório aparecerá como <strong>Rascunho</strong> e conterá uma marca d'água de rascunho.
+                  </p>
+                </div>
+                <p className="pt-1 font-medium text-foreground">
+                  {pendingReportAction === 'download' 
+                    ? "Deseja baixar o relatório assim mesmo?" 
+                    : "Deseja abrir o relatório assim mesmo?"}
+                </p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="sm:flex-row gap-2 mt-4">
+            <AlertDialogCancel className="w-full sm:w-auto font-medium">
+              Cancelar
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const action = pendingReportAction;
+                setReportPendingModalOpen(false);
+                if (action === 'download') {
+                  executeDownloadReport(true);
+                } else {
+                  executeOpenReport(true);
+                }
+              }}
+              className="w-full sm:w-auto bg-amber-600 hover:bg-amber-700 text-white font-semibold"
+            >
+              {pendingReportAction === 'download' ? 'Sim, baixar como Rascunho' : 'Sim, abrir como Rascunho'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       
       <footer className="mt-12 py-8 border-t text-center text-muted-foreground text-xs px-4">
         <p suppressHydrationWarning>© {new Date().getFullYear()} Controle de Donativos • Transparência e propósito na gestão financeira.</p>

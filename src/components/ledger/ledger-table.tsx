@@ -177,6 +177,13 @@ export function LedgerTable({ entries, onDelete, onUpdate, onConfirm, role = 'se
                         "{entry.observations}"
                       </span>
                     )}
+                    {(entry.filledBy || entry.checkedBy) && (
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground bg-muted/50 px-2 py-0.5 rounded-md mt-1.5 w-fit">
+                        {entry.filledBy && <span>Preenchido: <strong className="text-foreground">{entry.filledBy}</strong></span>}
+                        {entry.filledBy && entry.checkedBy && <span>•</span>}
+                        {entry.checkedBy && <span>Conferido: <strong className="text-foreground">{entry.checkedBy}</strong></span>}
+                      </div>
+                    )}
                   </div>
                   <div className="flex items-center gap-1">
                     {/* Botão de confirmação bidirecional no modo equipe */}
@@ -348,6 +355,13 @@ export function LedgerTable({ entries, onDelete, onUpdate, onConfirm, role = 'se
                         <span className="text-[10px] text-muted-foreground font-normal italic line-clamp-1 max-w-[150px]">
                           {entry.observations}
                         </span>
+                      )}
+                      {(entry.filledBy || entry.checkedBy) && (
+                        <div className="flex items-center gap-1.5 text-[9px] text-muted-foreground/80 mt-0.5">
+                          {entry.filledBy && <span>Por: <strong className="text-foreground/90">{entry.filledBy}</strong></span>}
+                          {entry.filledBy && entry.checkedBy && <span>•</span>}
+                          {entry.checkedBy && <span>Conf: <strong className="text-foreground/90">{entry.checkedBy}</strong></span>}
+                        </div>
                       )}
                     </div>
                   </TableCell>

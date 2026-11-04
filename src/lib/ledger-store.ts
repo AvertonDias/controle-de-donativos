@@ -21,6 +21,9 @@ export interface LedgerEntry {
   createdByName?: string;
   confirmedAt?: string;
   confirmedBy?: string;
+  filledBy?: string;
+  checkedBy?: string;
+  entryType?: 'values' | 'observation_only';
 }
 
 function sanitizeData<T extends Record<string, any>>(obj: T): T {
