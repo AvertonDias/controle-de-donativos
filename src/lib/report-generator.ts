@@ -437,3 +437,316 @@ export function generateAndDownloadJwDonateReport(
   const fileName = `Relatorio-JW-Donate-${monthName.replace(/ /g, '-')}${isDraft ? '-RASCUNHO' : ''}.pdf`;
   doc.save(fileName);
 }
+
+export interface LimitBalancePdfData {
+  referenceYear: string;
+  approvalDate: string;
+  approvedAmount: number;
+  startMonth: string;
+  months: Array<{ key: string; label: string }>;
+  expenses: Record<string, string>;
+  donations: Record<string, string>;
+  donationDetails: Record<string, { box: number; donate: number; total: number }>;
+  deductions: { d1: string; d2: string; d3: string };
+  adjustmentList: Array<{ id: string; description: string; amount: string; type: "+" | "-" }>;
+  serviceCommitteeNotes: string;
+  congregationName?: string;
+  secretaryName?: string;
+  accountsServantName?: string;
+}
+
+export function generateAndDownloadLimitBalancePdf(data: LimitBalancePdfData) {
+  const doc = new jsPDF();
+  
+  const formatCurrency = (val: number) =>
+    new Intl.NumberFormat("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    }).format(val || 0);
+
+  // Cálculos matemáticos
+  const totalExpensesRaw = data.months.reduce(
+    (acc, m) => acc + (parseFloat(data.expenses[m.key]) || 0),
+    0
+  );
+  const totalDonationsRaw = data.months.reduce(
+    (acc, m) => acc + (parseFloat(data.donations[m.key]) || 0),
+    0
+  );
+  const d1 = parseFloat(data.deductions.d1 || "0");
+  const d2 = parseFloat(data.deductions.d2 || "0");
+  const d3 = parseFloat(data.deductions.d3 || "0");
+  const totalDeductions = d1 + d2 + d3;
+
+  const A = Math.max(0, totalExpensesRaw - totalDeductions);
+  const B = data.adjustmentList.reduce((acc, curr) => {
+    const val = parseFloat(curr.amount || "0");
+    if (isNaN(val)) return acc;
+    return curr.type === "-" ? acc - val : acc + val;
+  }, 0);
+  const C = Math.max(0, (A + B) / 12);
+  const minLimit = C * 2;
+  const maxLimit = C * 3;
+
+  // Cabeçalho Principal (Aumentado e Elegante)
+  doc.setFontSize(14);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(30, 41, 59);
+  doc.text("CÁLCULO E REGISTRO DO SALDO LIMITE DA CONGREGAÇÃO", 14, 15);
+
+  doc.setFontSize(9);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(100, 100, 100);
+  doc.text("Instruções para as contas da congregação (S-27b — Parágrafos 8 a 10)", 14, 20.5);
+
+  const formattedCong = data.congregationName
+    ? (data.congregationName.toLowerCase().startsWith('congregação')
+        ? data.congregationName
+        : `Congregação ${data.congregationName}`)
+    : '';
+  if (formattedCong) {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    doc.setTextColor(74, 58, 255);
+    doc.text(formattedCong, 14, 25.5);
+  }
+
+  // Caixa de Resumo Superior (Aumentada e bem visível)
+  const startY = formattedCong ? 28 : 23;
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(14, startY, 182, 17, 1.5, 1.5, "FD");
+
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  doc.setFont("helvetica", "bold");
+  doc.text("Ano / Exercício:", 18, startY + 5.5);
+  doc.setFont("helvetica", "normal");
+  doc.text(data.referenceYear || "—", 47, startY + 5.5);
+
+  doc.setFont("helvetica", "bold");
+  doc.text("Data Aprovação:", 105, startY + 5.5);
+  doc.setFont("helvetica", "normal");
+  let dateFormatted = "—";
+  try {
+    if (data.approvalDate) {
+      dateFormatted = format(parseISO(data.approvalDate), "dd/MM/yyyy");
+    }
+  } catch {
+    dateFormatted = data.approvalDate || "—";
+  }
+  doc.text(dateFormatted, 133, startY + 5.5);
+
+  doc.setFont("helvetica", "bold");
+  doc.text("Faixa Calculada:", 18, startY + 12);
+  doc.setFont("helvetica", "normal");
+  doc.text(`${formatCurrency(minLimit)} a ${formatCurrency(maxLimit)}`, 47, startY + 12);
+
+  doc.setFont("helvetica", "bold");
+  doc.text("Saldo Limite Aprovado:", 105, startY + 12);
+  doc.setFont("helvetica", "bold");
+  if (data.approvedAmount > 0) {
+    doc.setTextColor(16, 185, 129); // emerald
+    doc.text(formatCurrency(data.approvedAmount), 142, startY + 12);
+  } else {
+    doc.setTextColor(217, 119, 6); // amber
+    doc.text("Pendente", 142, startY + 12);
+  }
+
+  // Tabela 1: Despesas dos 12 meses (Fonte 8pt, CellPadding 1.4pt)
+  const tableRows = data.months.map((m) => {
+    const expVal = data.expenses[m.key] ? parseFloat(data.expenses[m.key]) : 0;
+    const donDet = data.donationDetails[m.key];
+    const donStr = donDet
+      ? `Caixa: ${formatCurrency(donDet.box)} + Donate: ${formatCurrency(donDet.donate)} = ${formatCurrency(donDet.total)}`
+      : data.donations[m.key]
+      ? formatCurrency(parseFloat(data.donations[m.key]))
+      : "—";
+
+    return [m.label, formatCurrency(expVal), donStr];
+  });
+
+  tableRows.push([
+    "TOTAL BRUTO DOS 12 MESES:",
+    formatCurrency(totalExpensesRaw),
+    formatCurrency(totalDonationsRaw),
+  ]);
+
+  (doc as any).autoTable({
+    startY: startY + 20,
+    head: [["Mês/Ano", "Total Despesas S-30 (Bruto)", "Donativos Recebidos (Caixa + Donate)"]],
+    body: tableRows,
+    theme: "grid",
+    headStyles: {
+      fillColor: [74, 58, 255],
+      textColor: [255, 255, 255],
+      fontSize: 8.5,
+      fontStyle: "bold",
+      cellPadding: 1.5,
+    },
+    bodyStyles: {
+      fontSize: 8,
+      cellPadding: 1.35,
+    },
+    columnStyles: {
+      0: { cellWidth: 32, fontStyle: "bold" },
+      1: { cellWidth: 52, halign: "right" },
+      2: { halign: "right" },
+    },
+    didParseCell: (cellData: any) => {
+      if (cellData.row.index === tableRows.length - 1) {
+        cellData.cell.styles.fontStyle = "bold";
+        cellData.cell.styles.fillColor = [241, 245, 249];
+      }
+    },
+  });
+
+  let currentY = (doc as any).lastAutoTable.finalY + 6;
+
+  // Seção 2: Cálculos A, B e C
+  doc.setFontSize(9.5);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(30, 41, 59);
+  doc.text("2. RESUMO E DETALHAMENTO DOS CÁLCULOS (VALORES A, B e C)", 14, currentY);
+
+  currentY += 3;
+
+  const summaryBody: string[][] = [
+    ["Soma Bruta das Despesas dos 12 Meses (S-30)", formatCurrency(totalExpensesRaw)],
+  ];
+
+  if (d1 > 0) {
+    summaryBody.push(["(-) Donativo Obra Mundial (excedente)", formatCurrency(d1)]);
+  }
+  if (d2 > 0) {
+    summaryBody.push(["(-) Excedente Transferência Comissão do Salão", formatCurrency(d2)]);
+  }
+  if (d3 > 0) {
+    summaryBody.push(["(-) Pagamento Grandes Despesas Previstas", formatCurrency(d3)]);
+  }
+
+  summaryBody.push(["VALOR A (Despesas Regulares Líquidas):", formatCurrency(A)]);
+
+  // Adiciona os itens de ajuste
+  data.adjustmentList.forEach((adj, idx) => {
+    const val = parseFloat(adj.amount || "0");
+    if (adj.description || val > 0) {
+      const typeLabel = adj.type === "-" ? "(-) Redução:" : "(+) Aumento:";
+      summaryBody.push([
+        `Ajuste ${idx + 1}: ${typeLabel} ${adj.description || "Ajuste sem descrição"}`,
+        `${adj.type === "-" ? "-" : "+"}${formatCurrency(val)}`,
+      ]);
+    }
+  });
+
+  summaryBody.push(["VALOR B (Total de Ajustes Previstos):", B >= 0 ? `+${formatCurrency(B)}` : formatCurrency(B)]);
+  summaryBody.push(["TOTAL AJUSTADO (Valor A + Valor B):", formatCurrency(A + B)]);
+  summaryBody.push(["VALOR C (Média Mensal Prevista = Total ÷ 12):", formatCurrency(C)]);
+  summaryBody.push([
+    "FAIXA OFICIAL RECOMENDADA (2× C a 3× C):",
+    `${formatCurrency(minLimit)} a ${formatCurrency(maxLimit)}`,
+  ]);
+
+  (doc as any).autoTable({
+    startY: currentY,
+    body: summaryBody,
+    theme: "plain",
+    bodyStyles: {
+      fontSize: 8.5,
+      cellPadding: 1.4,
+    },
+    columnStyles: {
+      0: { cellWidth: 125 },
+      1: { halign: "right", fontStyle: "bold" },
+    },
+    didParseCell: (cellData: any) => {
+      const text = cellData.row.raw[0];
+      if (
+        text.startsWith("VALOR A") ||
+        text.startsWith("VALOR B") ||
+        text.startsWith("TOTAL AJUSTADO") ||
+        text.startsWith("VALOR C") ||
+        text.startsWith("FAIXA OFICIAL")
+      ) {
+        cellData.cell.styles.fontStyle = "bold";
+        if (text.startsWith("VALOR C") || text.startsWith("FAIXA OFICIAL")) {
+          cellData.cell.styles.fillColor = [238, 242, 255];
+        } else {
+          cellData.cell.styles.fillColor = [248, 250, 252];
+        }
+      }
+    },
+  });
+
+  currentY = (doc as any).lastAutoTable.finalY + 5;
+
+  // Observações (se houver)
+  if (data.serviceCommitteeNotes && data.serviceCommitteeNotes.trim()) {
+    doc.setFontSize(8.5);
+    doc.setFont("helvetica", "bold");
+    doc.setTextColor(30, 41, 59);
+    doc.text("3. Observações da Comissão de Serviço / Corpo de Anciãos:", 14, currentY);
+    currentY += 4;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    const splitNotes = doc.splitTextToSize(data.serviceCommitteeNotes, 180);
+    doc.text(splitNotes, 14, currentY);
+    currentY += splitNotes.length * 3.5 + 4;
+  }
+
+  // Assinaturas posicionadas na parte inferior da página
+  const signatureY = Math.max(currentY + 16, 245);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.setTextColor(30, 41, 59);
+
+  // Linha 1: Coordenador
+  doc.line(16, signatureY, 68, signatureY);
+  doc.text("Coordenador do Corpo de Anciãos", 42, signatureY + 4, { align: "center" });
+  doc.setFontSize(7);
+  doc.setTextColor(120, 120, 120);
+  doc.text("Comissão de Serviço", 42, signatureY + 8, { align: "center" });
+
+  // Linha 2: Secretário
+  doc.setFontSize(8);
+  doc.setTextColor(30, 41, 59);
+  doc.line(79, signatureY, 131, signatureY);
+  doc.text("Secretário", 105, signatureY + 4, { align: "center" });
+  doc.setFontSize(7);
+  doc.setTextColor(120, 120, 120);
+  doc.text("Comissão de Serviço", 105, signatureY + 8, { align: "center" });
+
+  // Linha 3: Superintendente de Serviço
+  doc.setFontSize(8);
+  doc.setTextColor(30, 41, 59);
+  doc.line(142, signatureY, 194, signatureY);
+  doc.text("Superintendente de Serviço", 168, signatureY + 4, { align: "center" });
+  doc.setFontSize(7);
+  doc.setTextColor(120, 120, 120);
+  doc.text("Comissão de Serviço", 168, signatureY + 8, { align: "center" });
+
+  // Citação S-27b posicionada abaixo dos campos de assinatura
+  const quoteY = signatureY + 18;
+  doc.setFontSize(7.5);
+  doc.setFont("helvetica", "italic");
+  doc.setTextColor(100, 100, 100);
+  const quoteLine1 =
+    '"Um registro do valor aprovado do saldo limite, assinado pela comissão de serviço da congregação, deve ser guardado na pasta de aprovações permanentes."';
+  const quoteLine2 = '— S-27b, parágrafo 8.';
+  doc.text(quoteLine1, 105, quoteY, { align: "center" });
+  doc.text(quoteLine2, 105, quoteY + 4.5, { align: "center" });
+
+  // Rodapé em 1 única página
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  doc.setTextColor(160, 160, 160);
+  doc.text(
+    "Página 1 de 1 • Formulário de Saldo Limite (S-27b)",
+    14,
+    290
+  );
+
+  const fileName = `Formulario_Saldo_Limite_${data.referenceYear ? data.referenceYear.replace(/\//g, '-') : "S27b"}.pdf`;
+  doc.save(fileName);
+}

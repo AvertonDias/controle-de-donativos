@@ -23,6 +23,7 @@ import {
   Sparkles,
   Plus,
   Trash2,
+  FileDown,
 } from "lucide-react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -33,6 +34,8 @@ import { useUser, useFirestore } from "@/firebase";
 import { useTeamMembership, getStoredLinkedSecretary, getPendingInvite } from "@/lib/team-store";
 import { collection, getDocs, doc, getDoc } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
+import { generateAndDownloadLimitBalancePdf } from "@/lib/report-generator";
+import { useUserSettings } from "@/lib/settings-store";
 
 export interface AdjustmentItem {
   id: string;
@@ -400,6 +403,27 @@ export default function LimitBalancePage() {
       currency: "BRL",
     }).format(val || 0);
 
+  const { settings } = useUserSettings(targetUserId);
+
+  const handleGeneratePdf = () => {
+    generateAndDownloadLimitBalancePdf({
+      referenceYear,
+      approvalDate,
+      approvedAmount: parsedApproved,
+      startMonth,
+      months,
+      expenses,
+      donations,
+      donationDetails,
+      deductions,
+      adjustmentList,
+      serviceCommitteeNotes,
+      congregationName: settings?.congregationName,
+      secretaryName: settings?.secretaryName,
+      accountsServantName: settings?.accountsServantName,
+    });
+  };
+
   const handlePrint = () => {
     window.print();
   };
@@ -437,14 +461,13 @@ export default function LimitBalancePage() {
             </Button>
 
             <Button
-              variant="outline"
+              onClick={handleGeneratePdf}
               size="sm"
-              onClick={handlePrint}
-              className="shadow-sm border-slate-300"
-              title="Imprimir formulário de aprovação permanente"
+              className="shadow-sm bg-primary hover:bg-primary/90 text-white font-medium gap-1.5"
+              title="Gerar e baixar PDF do Formulário S-27b"
             >
-              <Printer className="h-4 w-4 sm:mr-1" />
-              <span className="hidden sm:inline">Imprimir / PDF</span>
+              <FileDown className="h-4 w-4" />
+              <span className="hidden sm:inline">Gerar PDF do Formulário</span>
             </Button>
           </div>
         </div>
@@ -1080,11 +1103,11 @@ export default function LimitBalancePage() {
                     </p>
                   </div>
                   <Button
-                    onClick={handlePrint}
+                    onClick={handleGeneratePdf}
                     size="sm"
-                    className="gap-1.5 shadow-sm"
+                    className="gap-1.5 shadow-sm bg-primary hover:bg-primary/90 text-white font-medium"
                   >
-                    <Printer size={16} /> Imprimir Formulário
+                    <FileDown size={16} /> Gerar PDF do Formulário
                   </Button>
                 </div>
               </CardHeader>
@@ -1271,18 +1294,24 @@ export default function LimitBalancePage() {
               <h4 className="font-bold text-slate-800 uppercase tracking-wide">
                 Deduções do Valor A
               </h4>
-              <div className="flex justify-between py-1 border-b">
-                <span>(-) Donativo Obra Mundial (excedente):</span>
-                <span className="font-semibold">{formatCurrency(d1)}</span>
-              </div>
-              <div className="flex justify-between py-1 border-b">
-                <span>(-) Excedente Comissão do Salão:</span>
-                <span className="font-semibold">{formatCurrency(d2)}</span>
-              </div>
-              <div className="flex justify-between py-1 border-b">
-                <span>(-) Grandes Despesas Previstas pagas:</span>
-                <span className="font-semibold">{formatCurrency(d3)}</span>
-              </div>
+              {d1 > 0 && (
+                <div className="flex justify-between py-1 border-b">
+                  <span>(-) Donativo Obra Mundial (excedente):</span>
+                  <span className="font-semibold">{formatCurrency(d1)}</span>
+                </div>
+              )}
+              {d2 > 0 && (
+                <div className="flex justify-between py-1 border-b">
+                  <span>(-) Excedente Comissão do Salão:</span>
+                  <span className="font-semibold">{formatCurrency(d2)}</span>
+                </div>
+              )}
+              {d3 > 0 && (
+                <div className="flex justify-between py-1 border-b">
+                  <span>(-) Grandes Despesas Previstas pagas:</span>
+                  <span className="font-semibold">{formatCurrency(d3)}</span>
+                </div>
+              )}
               <div className="flex justify-between py-1 font-bold text-slate-900">
                 <span>Valor A (Despesas Regulares):</span>
                 <span>{formatCurrency(A)}</span>
@@ -1342,10 +1371,7 @@ export default function LimitBalancePage() {
 
           {/* Campo de Assinaturas para Arquivo Permanente */}
           <div className="mt-12 pt-6 border-t">
-            <p className="text-center text-xs text-slate-500 mb-8">
-              "Um registro do valor aprovado do saldo limite, assinado pela comissão de serviço da congregação, deve ser guardado na pasta de aprovações permanentes." — S-27b, parágrafo 8.
-            </p>
-            <div className="grid grid-cols-3 gap-8 text-center text-xs">
+            <div className="grid grid-cols-3 gap-8 text-center text-xs mb-8">
               <div className="border-t border-slate-400 pt-2">
                 <p className="font-semibold text-slate-800">Coordenador do Corpo de Anciãos</p>
                 <p className="text-[10px] text-slate-500">Comissão de Serviço</p>
@@ -1359,6 +1385,11 @@ export default function LimitBalancePage() {
                 <p className="text-[10px] text-slate-500">Comissão de Serviço</p>
               </div>
             </div>
+            <p className="text-center text-xs text-slate-500 space-y-1">
+              <span>"Um registro do valor aprovado do saldo limite, assinado pela comissão de serviço da congregação, deve ser guardado na pasta de aprovações permanentes."</span>
+              <br />
+              <span className="italic font-medium">— S-27b, parágrafo 8.</span>
+            </p>
           </div>
         </div>
       </main>
