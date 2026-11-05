@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useUser, useFirestore } from "@/firebase";
 import { useUserSettings } from "@/lib/settings-store";
+import { useJwDonate } from "@/lib/jw-donate-store";
 import { doc, setDoc } from "firebase/firestore";
 import { unlinkHelperAccount, useTeamMembership, getStoredLinkedSecretary, getPendingInvite } from "@/lib/team-store";
 import { getStoredRole } from "@/lib/role-store";
@@ -35,7 +36,9 @@ import {
   ShieldAlert,
   Sparkles,
   Loader2,
-  Building
+  Building,
+  Globe,
+  PlayCircle
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
@@ -1131,6 +1134,9 @@ export default function SettingsPage() {
               )}
             </CardContent>
           </Card>
+
+          {/* Configuração de Saldo Inicial Base do donate.jw.org (Visível apenas para o Secretário) */}
+          <JwDonateSettingsCard targetUserId={targetUserId} />
         </div>
       </main>
 
@@ -1279,4 +1285,114 @@ export default function SettingsPage() {
       </AlertDialog>
     </div>
   );
+}
+
+function JwDonateSettingsCard({ targetUserId }: { targetUserId: string | undefined }) {
+  const firestore = useFirestore();
+  const { toast } = useToast();
+  const now = new Date();
+  const { baseBalance, startMonth, updateBaseConfig, loading } = useJwDonate(now, targetUserId);
+
+  const [baseInput, setBaseInput] = React.useState('');
+  const [monthInput, setMonthInput] = React.useState('');
+
+  React.useEffect(() => {
+    if (!loading) {
+      setBaseInput(baseBalance ? baseBalance.toString() : '');
+      const currentMonthStr = format(now, 'yyyy-MM');
+      setMonthInput(startMonth || currentMonthStr);
+    }
+  }, [baseBalance, startMonth, loading]);
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = parseFloat(baseInput) || 0;
+    if (!monthInput) {
+      toast({
+        variant: "destructive",
+        title: "Mês Obrigatório",
+        description: "Selecione o mês inicial.",
+      });
+      return;
+    }
+    updateBaseConfig(parsed, monthInput);
+    toast({
+      title: "Saldo Inicial Base Atualizado",
+      description: `O Saldo Inicial de R$ ${parsed.toFixed(2)} foi configurado a partir de ${monthInput}.`,
+    });
+  };
+
+  const formatCurrency = (val: number) => {
+    return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val || 0);
+  };
+
+  return (
+    <Card className="mb-6 border-primary/20 bg-linear-to-br from-primary/5 via-background to-primary/5 shadow-xs">
+      <CardHeader>
+        <CardTitle className="font-headline text-2xl text-primary flex items-center gap-2">
+          <Globe className="h-6 w-6" /> Configuração do Saldo Inicial Base (donate.jw.org)
+        </CardTitle>
+        <CardDescription>
+          Gerencie o saldo inicial e o mês de início para o cálculo automático do donate.jw.org.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form onSubmit={handleSave} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="settings-base-balance" className="text-sm font-semibold">
+                Saldo Inicial Base (R$)
+              </Label>
+              <Input
+                id="settings-base-balance"
+                type="number"
+                step="0.01"
+                placeholder="0,00"
+                value={baseInput}
+                onChange={(e) => setBaseInput(e.target.value)}
+                className="h-11 font-semibold"
+                required
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="settings-start-month" className="text-sm font-semibold">
+                A partir de qual mês é aplicado?
+              </Label>
+              <Input
+                id="settings-start-month"
+                type="month"
+                value={monthInput}
+                onChange={(e) => setMonthInput(e.target.value)}
+                className="h-11 font-semibold"
+                required
+              />
+            </div>
+          </div>
+
+          <div className="p-3 bg-blue-50 border border-blue-200/80 rounded-xl text-xs text-blue-900 space-y-1">
+            <p className="font-semibold flex items-center gap-1.5">
+              <ShieldAlert className="h-4 w-4 text-blue-600 shrink-0" />
+              Regra de Cálculo:
+            </p>
+            <p className="pl-5 text-[11px] leading-relaxed">
+              O saldo anterior nos meses anteriores ao mês selecionado será zero. A partir do mês escolhido, o valor base inicia a contagem e acumula com as entradas e retiradas mensais.
+            </p>
+          </div>
+
+          <div className="pt-2 flex justify-end">
+            <Button type="submit" className="bg-primary hover:bg-primary/90 font-bold gap-2">
+              <PlayCircle className="h-4 w-4" /> Salvar Saldo Inicial Base
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function format(date: Date, fmt: string) {
+  const y = date.getFullYear();
+  const m = (date.getMonth() + 1).toString().padStart(2, '0');
+  if (fmt === 'yyyy-MM') return `${y}-${m}`;
+  return date.toISOString();
 }

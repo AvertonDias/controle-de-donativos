@@ -15,7 +15,15 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import { Menu, FileDown, Eye } from "lucide-react";
 import Image from "next/image";
-import { generateAndOpenMonthlyReport, generateAndShareMonthlyReport, generateAndDownloadMonthlyReport } from "@/lib/report-generator";
+import { 
+  generateAndOpenMonthlyReport, 
+  generateAndShareMonthlyReport, 
+  generateAndDownloadMonthlyReport,
+  generateAndOpenJwDonateReport,
+  generateAndDownloadJwDonateReport
+} from "@/lib/report-generator";
+import { useJwDonate } from "@/lib/jw-donate-store";
+import { JwDonateCard } from "@/components/ledger/jw-donate-card";
 import { TermsModal } from "@/components/terms-modal";
 import { WhatsNewModal } from "@/components/whats-new-modal";
 import { checkAndTriggerReceiptReminders, requestNotificationPermission, getNotificationPermissionStatus } from "@/lib/notification-service";
@@ -109,7 +117,7 @@ export default function Home() {
   const [modalInitialDate, setModalInitialDate] = React.useState<string | undefined>(undefined);
   const [modalFixedDate, setModalFixedDate] = React.useState(false);
   const [reportPendingModalOpen, setReportPendingModalOpen] = React.useState(false);
-  const [pendingReportAction, setPendingReportAction] = React.useState<'open' | 'download' | null>(null);
+  const [pendingReportAction, setPendingReportAction] = React.useState<'open' | 'download' | 'jw_open' | 'jw_download' | null>(null);
   
   // Cache do nome da congregação no navegador para exibir instantaneamente ao servo e secretário
   const [cachedCongregation, setCachedCongregation] = React.useState<string>(() => {
@@ -142,6 +150,7 @@ export default function Home() {
   }, []);
 
   const { entries, addEntry, updateEntry, deleteEntry, confirmEntry, isLoaded } = useLedger(selectedMonth, targetUserId);
+  const { jwData, updateJwDonate } = useJwDonate(selectedMonth, targetUserId);
 
   // Escuta notificações enviadas pela outra parte da equipe em tempo real
   useTeamNotificationListener(
@@ -313,6 +322,36 @@ export default function Home() {
       return;
     }
     executeOpenReport(false);
+  };
+
+  const executeOpenJwDonateReport = (isDraft: boolean = false) => {
+    if (!user || !settings) return;
+    generateAndOpenJwDonateReport(jwData, selectedMonth, settings, isDraft);
+  };
+
+  const executeDownloadJwDonateReport = (isDraft: boolean = false) => {
+    if (!user || !settings) return;
+    generateAndDownloadJwDonateReport(jwData, selectedMonth, settings, isDraft);
+  };
+
+  const handleOpenJwDonateReport = () => {
+    if (!user || !settings) return;
+    if (pendingReceiptsCount > 0) {
+      setPendingReportAction('jw_open');
+      setReportPendingModalOpen(true);
+      return;
+    }
+    executeOpenJwDonateReport(false);
+  };
+
+  const handleDownloadJwDonateReport = () => {
+    if (!user || !settings) return;
+    if (pendingReceiptsCount > 0) {
+      setPendingReportAction('jw_download');
+      setReportPendingModalOpen(true);
+      return;
+    }
+    executeDownloadJwDonateReport(false);
   };
 
   if (!mounted || userLoading || !user) {
@@ -539,7 +578,7 @@ export default function Home() {
                   </p>
                 </div>
                 <p className="pt-1 font-medium text-foreground">
-                  {pendingReportAction === 'download' 
+                  {pendingReportAction === 'download' || pendingReportAction === 'jw_download'
                     ? "Deseja baixar o relatório assim mesmo?" 
                     : "Deseja abrir o relatório assim mesmo?"}
                 </p>
@@ -556,13 +595,17 @@ export default function Home() {
                 setReportPendingModalOpen(false);
                 if (action === 'download') {
                   executeDownloadReport(true);
-                } else {
+                } else if (action === 'open') {
                   executeOpenReport(true);
+                } else if (action === 'jw_download') {
+                  executeDownloadJwDonateReport(true);
+                } else if (action === 'jw_open') {
+                  executeOpenJwDonateReport(true);
                 }
               }}
               className="w-full sm:w-auto bg-amber-600 hover:bg-amber-700 text-white font-semibold"
             >
-              {pendingReportAction === 'download' ? 'Sim, baixar como Rascunho' : 'Sim, abrir como Rascunho'}
+              {pendingReportAction === 'download' || pendingReportAction === 'jw_download' ? 'Sim, baixar como Rascunho' : 'Sim, abrir como Rascunho'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

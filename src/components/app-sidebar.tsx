@@ -12,7 +12,9 @@ import {
   LogOut, 
   ChevronRight,
   AlertTriangle,
-  User as UserIcon
+  User as UserIcon,
+  Globe,
+  Calculator
 } from "lucide-react";
 import {
   Sidebar,
@@ -38,6 +40,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ProfileModal } from "./profile-modal";
+import { SidebarJwDonateSection } from "./sidebar-jw-donate";
 import { useTeamMembership, getStoredLinkedSecretary, getPendingInvite } from "@/lib/team-store";
 import { useUserSettings } from "@/lib/settings-store";
 import { getStoredRole } from "@/lib/role-store";
@@ -133,9 +136,19 @@ export function AppSidebar() {
       icon: LayoutDashboard,
     },
     {
+      title: "donate.jw.org",
+      url: "/jw-donate",
+      icon: Globe,
+    },
+    {
       title: "Resumo Anual",
       url: "/annual",
       icon: TrendingUp,
+    },
+    {
+      title: "Saldo Limite",
+      url: "/limit-balance",
+      icon: Calculator,
     },
     ...(showSettings ? [{
       title: "Configurações",

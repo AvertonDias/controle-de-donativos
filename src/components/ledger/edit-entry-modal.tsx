@@ -42,8 +42,8 @@ export function EditEntryModal({ entry, onClose, onUpdate }: EditEntryModalProps
       setEntryType(isObsOnly ? 'observation_only' : 'values');
       setFormData({
         date: entry.date,
-        worldwideWork: entry.worldwideWork.toString(),
-        congregation: entry.congregation.toString(),
+        worldwideWork: entry.worldwideWork ? entry.worldwideWork.toString() : '',
+        congregation: entry.congregation ? entry.congregation.toString() : '',
         observations: entry.observations || '',
         filledBy: entry.filledBy || '',
         checkedBy: entry.checkedBy || '',
@@ -76,7 +76,7 @@ export function EditEntryModal({ entry, onClose, onUpdate }: EditEntryModalProps
 
   return (
     <Dialog open={!!entry} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-[480px] max-h-[92vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-[480px] max-h-[92vh] overflow-y-auto" hideCloseButton>
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle className="font-headline text-2xl text-primary">Editar Registro</DialogTitle>
@@ -141,7 +141,7 @@ export function EditEntryModal({ entry, onClose, onUpdate }: EditEntryModalProps
                       id="edit-worldwide"
                       type="number"
                       step="0.01"
-                      placeholder="0.00"
+                      placeholder="0,00"
                       value={formData.worldwideWork}
                       onChange={(e) => setFormData({ ...formData, worldwideWork: e.target.value })}
                     />
@@ -154,7 +154,7 @@ export function EditEntryModal({ entry, onClose, onUpdate }: EditEntryModalProps
                       id="edit-congregation"
                       type="number"
                       step="0.01"
-                      placeholder="0.00"
+                      placeholder="0,00"
                       value={formData.congregation}
                       onChange={(e) => setFormData({ ...formData, congregation: e.target.value })}
                     />
@@ -236,8 +236,16 @@ export function EditEntryModal({ entry, onClose, onUpdate }: EditEntryModalProps
             </div>
           </div>
 
-          <DialogFooter className="pt-2">
-            <Button type="submit" className="w-full bg-primary hover:bg-accent font-semibold py-5">
+          <DialogFooter className="pt-2 flex flex-col-reverse sm:flex-row gap-2">
+            <Button 
+              type="button" 
+              variant="outline" 
+              onClick={onClose}
+              className="w-full sm:w-auto font-semibold py-5 text-muted-foreground hover:text-foreground"
+            >
+              Cancelar
+            </Button>
+            <Button type="submit" className="w-full sm:flex-1 bg-primary hover:bg-accent font-semibold py-5">
               Salvar Alterações
             </Button>
           </DialogFooter>

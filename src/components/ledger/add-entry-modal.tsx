@@ -139,7 +139,7 @@ export function AddEntryModal({
         </Button>
       )}
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-[480px] max-h-[92vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-[480px] max-h-[92vh] overflow-y-auto" hideCloseButton>
           <form onSubmit={handleSubmit}>
             <DialogHeader>
               <DialogTitle className="font-headline text-2xl text-primary">Novo Recibo</DialogTitle>
@@ -221,7 +221,7 @@ export function AddEntryModal({
                         id="worldwide"
                         type="number"
                         step="0.01"
-                        placeholder="0.00"
+                        placeholder="0,00"
                         value={formData.worldwideWork}
                         onChange={(e) => setFormData({ ...formData, worldwideWork: e.target.value })}
                       />
@@ -234,7 +234,7 @@ export function AddEntryModal({
                         id="congregation"
                         type="number"
                         step="0.01"
-                        placeholder="0.00"
+                        placeholder="0,00"
                         value={formData.congregation}
                         onChange={(e) => setFormData({ ...formData, congregation: e.target.value })}
                       />
@@ -316,8 +316,16 @@ export function AddEntryModal({
               </div>
             </div>
 
-            <DialogFooter className="pt-2">
-              <Button type="submit" className="w-full bg-primary hover:bg-accent font-semibold py-5">
+            <DialogFooter className="pt-2 flex flex-col-reverse sm:flex-row gap-2">
+              <Button 
+                type="button" 
+                variant="outline" 
+                onClick={() => setOpen(false)}
+                className="w-full sm:w-auto font-semibold py-5 text-muted-foreground hover:text-foreground"
+              >
+                Cancelar
+              </Button>
+              <Button type="submit" className="w-full sm:flex-1 bg-primary hover:bg-accent font-semibold py-5">
                 {isAssistant ? "Enviar Contagem para Conferência" : "Adicionar Registro"}
               </Button>
             </DialogFooter>
