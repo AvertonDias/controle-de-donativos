@@ -10,7 +10,6 @@ import {
   TrendingUp,
   Menu,
   FileText,
-  RotateCcw,
   CheckCircle2,
   Calendar,
   DollarSign,
@@ -24,10 +23,12 @@ import {
   Plus,
   Trash2,
   FileDown,
+  Cloud,
+  CloudOff,
 } from "lucide-react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { format } from "date-fns";
+import { format, subMonths } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { GuideModal } from "@/components/help/GuideModal";
 import { useUser, useFirestore } from "@/firebase";
@@ -142,6 +143,8 @@ export default function LimitBalancePage() {
   const [serviceCommitteeNotes, setServiceCommitteeNotes] = React.useState<string>("");
 
   const [isPullingDonations, setIsPullingDonations] = React.useState(false);
+  const [cloudSyncStatus, setCloudSyncStatus] = React.useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [isLoadedFromCloud, setIsLoadedFromCloud] = React.useState(false);
 
   // Carregar dados iniciais do localStorage na montagem do cliente
   React.useEffect(() => {
@@ -188,8 +191,11 @@ export default function LimitBalancePage() {
           if (cloudData.referenceYear) setReferenceYear(cloudData.referenceYear);
           if (cloudData.serviceCommitteeNotes) setServiceCommitteeNotes(cloudData.serviceCommitteeNotes);
         }
+        setIsLoadedFromCloud(true);
+        setCloudSyncStatus('saved');
       } catch (err) {
         console.warn("Erro ao carregar dados do Saldo Limite do Firestore:", err);
+        setIsLoadedFromCloud(true);
       }
     };
     loadFromCloud();
@@ -197,6 +203,8 @@ export default function LimitBalancePage() {
 
   // Salvar no localStorage e no Firestore sempre que houver alteração
   React.useEffect(() => {
+    if (!mounted) return;
+
     try {
       localStorage.setItem("lb_expenses", JSON.stringify(expenses));
       localStorage.setItem("lb_donations", JSON.stringify(donations));
@@ -208,10 +216,17 @@ export default function LimitBalancePage() {
       localStorage.setItem("lb_approvalDate", approvalDate);
       localStorage.setItem("lb_referenceYear", referenceYear);
       localStorage.setItem("lb_serviceCommitteeNotes", serviceCommitteeNotes);
+    } catch (e) {
+      console.error("Erro ao salvar no localStorage", e);
+    }
 
-      if (firestore && targetUserId) {
+    if (!firestore || !targetUserId || !isLoadedFromCloud) return;
+
+    setCloudSyncStatus('saving');
+    const timer = setTimeout(async () => {
+      try {
         const docRef = doc(firestore, 'users', targetUserId, 'limitBalance', 'current');
-        setDoc(docRef, {
+        await setDoc(docRef, {
           expenses,
           donations,
           donationDetails,
@@ -223,13 +238,15 @@ export default function LimitBalancePage() {
           referenceYear,
           serviceCommitteeNotes,
           updatedAt: new Date().toISOString()
-        }, { merge: true }).catch(err => {
-          console.warn("Erro ao sincronizar Saldo Limite com o Firestore:", err);
-        });
+        }, { merge: true });
+        setCloudSyncStatus('saved');
+      } catch (err) {
+        console.warn("Erro ao sincronizar Saldo Limite com o Firestore:", err);
+        setCloudSyncStatus('error');
       }
-    } catch (e) {
-      console.error("Erro ao salvar dados", e);
-    }
+    }, 400);
+
+    return () => clearTimeout(timer);
   }, [
     expenses,
     donations,
@@ -243,71 +260,25 @@ export default function LimitBalancePage() {
     serviceCommitteeNotes,
     firestore,
     targetUserId,
+    mounted,
+    isLoadedFromCloud
   ]);
 
-  // Função para limpar todos os dados
-  const handleClearAll = () => {
-    const confirmed = window.confirm(
-      "Tem certeza que deseja limpar todos os dados preenchidos deste cálculo de Saldo Limite? Esta ação não pode ser desfeita."
-    );
-    if (!confirmed) return;
 
-    setExpenses({});
-    setDonations({});
-    setDonationDetails({});
-    setDeductions({ d1: "", d2: "", d3: "" });
-    setAdjustmentList([
-      { id: "1", description: "Aumento tarifa de energia elétrica", amount: "", type: "+" },
-    ]);
-    setApprovedAmount("");
-    setServiceCommitteeNotes("");
-    setStartMonth(format(new Date(), "yyyy-MM"));
-    setApprovalDate(format(new Date(), "yyyy-MM-dd"));
-    setReferenceYear(new Date().getFullYear().toString());
-
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("lb_expenses");
-      localStorage.removeItem("lb_donations");
-      localStorage.removeItem("lb_donation_details");
-      localStorage.removeItem("lb_deductions");
-      localStorage.removeItem("lb_adjustment_list");
-      localStorage.removeItem("lb_startMonth");
-      localStorage.removeItem("lb_approvedAmount");
-      localStorage.removeItem("lb_approvalDate");
-      localStorage.removeItem("lb_referenceYear");
-      localStorage.removeItem("lb_serviceCommitteeNotes");
-    }
-
-    if (firestore && targetUserId) {
-      const docRef = doc(firestore, 'users', targetUserId, 'limitBalance', 'current');
-      setDoc(docRef, {
-        expenses: {},
-        donations: {},
-        donationDetails: {},
-        deductions: { d1: "", d2: "", d3: "" },
-        adjustmentList: [{ id: "1", description: "Aumento tarifa de energia elétrica", amount: "", type: "+" }],
-        startMonth: format(new Date(), "yyyy-MM"),
-        approvedAmount: "",
-        approvalDate: format(new Date(), "yyyy-MM-dd"),
-        referenceYear: new Date().getFullYear().toString(),
-        serviceCommitteeNotes: "",
-        updatedAt: new Date().toISOString()
-      }, { merge: true }).catch(err => console.warn("Erro ao limpar dados no Firestore:", err));
-    }
-  };
-
-  // 12 meses ordenados com robustez de datas
-  const months = Array.from({ length: 12 }, (_, i) => {
-    const [year, month] = startMonth.split("-").map(Number);
-    const d = new Date(year, (month || 1) - 1, 1);
-    d.setMonth(d.getMonth() + i);
-    return {
-      key: format(d, "yyyy-MM"),
-      label: format(d, "MMM/yy", { locale: ptBR }),
-      yearStr: format(d, "yyyy"),
-      monthStr: format(d, "MM"),
-    };
-  });
+  // Sempre os últimos 12 meses reais terminando no mês atual (incluindo o mês atual)
+  const months = React.useMemo(() => {
+    const now = new Date();
+    // 11 meses atrás até o mês atual (totalizando 12 meses consecutivos)
+    return Array.from({ length: 12 }, (_, i) => {
+      const d = subMonths(now, 11 - i);
+      return {
+        key: format(d, "yyyy-MM"),
+        label: format(d, "MMM/yy", { locale: ptBR }),
+        yearStr: format(d, "yyyy"),
+        monthStr: format(d, "MM"),
+      };
+    });
+  }, []);
 
   // Função para puxar automaticamente donativos do Painel Geral + donate.jw.org
   const handlePullDonationsAutomatically = async () => {
@@ -502,28 +473,37 @@ export default function LimitBalancePage() {
               <Menu />
             </SidebarTrigger>
             <div>
-              <h1 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2">
-                <Scale className="text-primary h-5 w-5" />
-                Cálculo do Saldo Limite
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2">
+                  <Scale className="text-primary h-5 w-5" />
+                  Cálculo do Saldo Limite
+                </h1>
+                {cloudSyncStatus === 'saving' && (
+                  <span className="flex items-center gap-1 text-[11px] font-medium text-amber-600 bg-amber-50 border border-amber-200/60 px-2 py-0.5 rounded-full animate-pulse">
+                    <Loader2 className="h-3 w-3 animate-spin text-amber-600" />
+                    <span className="hidden sm:inline">Gravando no Firebase...</span>
+                  </span>
+                )}
+                {cloudSyncStatus === 'saved' && (
+                  <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-full">
+                    <Cloud className="h-3 w-3 text-emerald-600" />
+                    <span className="hidden sm:inline">Salvo no Firebase</span>
+                  </span>
+                )}
+                {cloudSyncStatus === 'error' && (
+                  <span className="flex items-center gap-1 text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200/60 px-2 py-0.5 rounded-full">
+                    <CloudOff className="h-3 w-3 text-rose-600" />
+                    <span className="hidden sm:inline">Erro ao sincronizar</span>
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-muted-foreground hidden sm:block">
-                Conforme as instruções oficiais S-27b (parágrafos 8 a 10)
+                Conforme as instruções oficiais S-27b (parágrafos 8 a 10) • Sincronização em nuvem ativa
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleClearAll}
-              className="text-red-600 hover:text-red-700 hover:bg-red-50 border-red-200 shadow-sm"
-              title="Limpar todos os valores preenchidos"
-            >
-              <RotateCcw className="h-4 w-4 sm:mr-1" />
-              <span className="hidden sm:inline">Limpar Dados</span>
-            </Button>
-
             <Button
               onClick={handleGeneratePdf}
               size="sm"
@@ -618,25 +598,21 @@ export default function LimitBalancePage() {
               <CardHeader className="pb-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <CardTitle className="text-base font-semibold">
-                      Despesas e Donativos dos Últimos 12 Meses
-                    </CardTitle>
+                    <div className="flex items-center gap-2">
+                      <CardTitle className="text-base font-semibold">
+                        Despesas e Donativos dos Últimos 12 Meses
+                      </CardTitle>
+                      {months.length > 0 && (
+                        <span className="text-[11px] font-bold text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-full capitalize">
+                          {months[0].label} a {months[11].label} (Atual)
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Selecione o mês inicial. A tabela calculará os 12 meses seguintes em sequência.
+                      Mostrando automaticamente os últimos 12 meses reais até o mês atual ({months[11]?.label}), totalizando 12 meses.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-3">
-                    <div className="flex items-center gap-2">
-                      <Label className="text-xs font-medium whitespace-nowrap text-slate-600">
-                        Mês Inicial:
-                      </Label>
-                      <Input
-                        type="month"
-                        value={startMonth}
-                        onChange={(e) => setStartMonth(e.target.value)}
-                        className="w-40 text-sm"
-                      />
-                    </div>
 
                     <Button
                       variant="outline"
