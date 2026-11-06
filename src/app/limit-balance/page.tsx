@@ -32,7 +32,7 @@ import { ptBR } from "date-fns/locale";
 import { GuideModal } from "@/components/help/GuideModal";
 import { useUser, useFirestore } from "@/firebase";
 import { useTeamMembership, getStoredLinkedSecretary, getPendingInvite } from "@/lib/team-store";
-import { collection, getDocs, doc, getDoc } from "firebase/firestore";
+import { collection, getDocs, doc, getDoc, setDoc } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
 import { generateAndDownloadLimitBalancePdf } from "@/lib/report-generator";
 import { useUserSettings } from "@/lib/settings-store";
@@ -121,115 +121,81 @@ export default function LimitBalancePage() {
       ? pendingInv
       : user?.uid;
 
-  // Estados com persistência no localStorage
-  const [expenses, setExpenses] = React.useState<Record<string, string>>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        return JSON.parse(localStorage.getItem("lb_expenses") || "{}");
-      } catch {
-        return {};
-      }
-    }
-    return {};
-  });
-
-  const [donations, setDonations] = React.useState<Record<string, string>>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        return JSON.parse(localStorage.getItem("lb_donations") || "{}");
-      } catch {
-        return {};
-      }
-    }
-    return {};
-  });
-
-  // Detalhamento dos donativos: { [m.key]: { box: number, donate: number, total: number } }
+  const [mounted, setMounted] = React.useState(false);
+  const [expenses, setExpenses] = React.useState<Record<string, string>>({});
+  const [donations, setDonations] = React.useState<Record<string, string>>({});
   const [donationDetails, setDonationDetails] = React.useState<
     Record<string, { box: number; donate: number; total: number }>
-  >(() => {
-    if (typeof window !== "undefined") {
-      try {
-        return JSON.parse(localStorage.getItem("lb_donation_details") || "{}");
-      } catch {
-        return {};
-      }
-    }
-    return {};
+  >({});
+  const [deductions, setDeductions] = React.useState<{ d1: string; d2: string; d3: string }>({
+    d1: "",
+    d2: "",
+    d3: "",
   });
-
-  const [deductions, setDeductions] = React.useState<{ d1: string; d2: string; d3: string }>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        return JSON.parse(
-          localStorage.getItem("lb_deductions") || '{"d1": "", "d2": "", "d3": ""}'
-        );
-      } catch {
-        return { d1: "", d2: "", d3: "" };
-      }
-    }
-    return { d1: "", d2: "", d3: "" };
-  });
-
-  const [adjustmentList, setAdjustmentList] = React.useState<AdjustmentItem[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const stored = localStorage.getItem("lb_adjustment_list");
-        if (stored) return JSON.parse(stored);
-      } catch {
-        // fallback
-      }
-    }
-    return [
-      { id: "1", description: "Aumento tarifa de energia elétrica", amount: "", type: "+" },
-    ];
-  });
-
-  const [startMonth, setStartMonth] = React.useState<string>(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("lb_startMonth") || format(new Date(), "yyyy-MM");
-    }
-    return format(new Date(), "yyyy-MM");
-  });
-
-  // Campos do formulário de aprovação permanente
-  const [approvedAmount, setApprovedAmount] = React.useState<string>(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("lb_approvedAmount") || "";
-    }
-    return "";
-  });
-
-  const [approvalDate, setApprovalDate] = React.useState<string>(() => {
-    if (typeof window !== "undefined") {
-      return (
-        localStorage.getItem("lb_approvalDate") ||
-        format(new Date(), "yyyy-MM-dd")
-      );
-    }
-    return format(new Date(), "yyyy-MM-dd");
-  });
-
-  const [referenceYear, setReferenceYear] = React.useState<string>(() => {
-    if (typeof window !== "undefined") {
-      return (
-        localStorage.getItem("lb_referenceYear") ||
-        new Date().getFullYear().toString()
-      );
-    }
-    return new Date().getFullYear().toString();
-  });
-
-  const [serviceCommitteeNotes, setServiceCommitteeNotes] = React.useState<string>(() => {
-    if (typeof window !== "undefined") {
-      return localStorage.getItem("lb_serviceCommitteeNotes") || "";
-    }
-    return "";
-  });
+  const [adjustmentList, setAdjustmentList] = React.useState<AdjustmentItem[]>([
+    { id: "1", description: "Aumento tarifa de energia elétrica", amount: "", type: "+" },
+  ]);
+  const [startMonth, setStartMonth] = React.useState<string>("");
+  const [approvedAmount, setApprovedAmount] = React.useState<string>("");
+  const [approvalDate, setApprovalDate] = React.useState<string>("");
+  const [referenceYear, setReferenceYear] = React.useState<string>("");
+  const [serviceCommitteeNotes, setServiceCommitteeNotes] = React.useState<string>("");
 
   const [isPullingDonations, setIsPullingDonations] = React.useState(false);
 
-  // Salvar no localStorage sempre que houver alteração
+  // Carregar dados iniciais do localStorage na montagem do cliente
+  React.useEffect(() => {
+    setMounted(true);
+    try {
+      const exp = localStorage.getItem("lb_expenses");
+      if (exp) setExpenses(JSON.parse(exp));
+      const don = localStorage.getItem("lb_donations");
+      if (don) setDonations(JSON.parse(don));
+      const det = localStorage.getItem("lb_donation_details");
+      if (det) setDonationDetails(JSON.parse(det));
+      const ded = localStorage.getItem("lb_deductions");
+      if (ded) setDeductions(JSON.parse(ded));
+      const adj = localStorage.getItem("lb_adjustment_list");
+      if (adj) setAdjustmentList(JSON.parse(adj));
+
+      setStartMonth(localStorage.getItem("lb_startMonth") || format(new Date(), "yyyy-MM"));
+      setApprovedAmount(localStorage.getItem("lb_approvedAmount") || "");
+      setApprovalDate(localStorage.getItem("lb_approvalDate") || format(new Date(), "yyyy-MM-dd"));
+      setReferenceYear(localStorage.getItem("lb_referenceYear") || new Date().getFullYear().toString());
+      setServiceCommitteeNotes(localStorage.getItem("lb_serviceCommitteeNotes") || "");
+    } catch (e) {
+      console.error("Erro ao carregar localStorage", e);
+    }
+  }, []);
+
+  // Carregar do Firestore ao iniciar
+  React.useEffect(() => {
+    if (!firestore || !targetUserId) return;
+    const loadFromCloud = async () => {
+      try {
+        const docRef = doc(firestore, 'users', targetUserId, 'limitBalance', 'current');
+        const snap = await getDoc(docRef);
+        if (snap.exists()) {
+          const cloudData = snap.data();
+          if (cloudData.expenses) setExpenses(cloudData.expenses);
+          if (cloudData.donations) setDonations(cloudData.donations);
+          if (cloudData.donationDetails) setDonationDetails(cloudData.donationDetails);
+          if (cloudData.deductions) setDeductions(cloudData.deductions);
+          if (cloudData.adjustmentList) setAdjustmentList(cloudData.adjustmentList);
+          if (cloudData.startMonth) setStartMonth(cloudData.startMonth);
+          if (cloudData.approvedAmount) setApprovedAmount(cloudData.approvedAmount);
+          if (cloudData.approvalDate) setApprovalDate(cloudData.approvalDate);
+          if (cloudData.referenceYear) setReferenceYear(cloudData.referenceYear);
+          if (cloudData.serviceCommitteeNotes) setServiceCommitteeNotes(cloudData.serviceCommitteeNotes);
+        }
+      } catch (err) {
+        console.warn("Erro ao carregar dados do Saldo Limite do Firestore:", err);
+      }
+    };
+    loadFromCloud();
+  }, [firestore, targetUserId]);
+
+  // Salvar no localStorage e no Firestore sempre que houver alteração
   React.useEffect(() => {
     try {
       localStorage.setItem("lb_expenses", JSON.stringify(expenses));
@@ -242,8 +208,27 @@ export default function LimitBalancePage() {
       localStorage.setItem("lb_approvalDate", approvalDate);
       localStorage.setItem("lb_referenceYear", referenceYear);
       localStorage.setItem("lb_serviceCommitteeNotes", serviceCommitteeNotes);
+
+      if (firestore && targetUserId) {
+        const docRef = doc(firestore, 'users', targetUserId, 'limitBalance', 'current');
+        setDoc(docRef, {
+          expenses,
+          donations,
+          donationDetails,
+          deductions,
+          adjustmentList,
+          startMonth,
+          approvedAmount,
+          approvalDate,
+          referenceYear,
+          serviceCommitteeNotes,
+          updatedAt: new Date().toISOString()
+        }, { merge: true }).catch(err => {
+          console.warn("Erro ao sincronizar Saldo Limite com o Firestore:", err);
+        });
+      }
     } catch (e) {
-      console.error("Erro ao salvar no localStorage", e);
+      console.error("Erro ao salvar dados", e);
     }
   }, [
     expenses,
@@ -256,6 +241,8 @@ export default function LimitBalancePage() {
     approvalDate,
     referenceYear,
     serviceCommitteeNotes,
+    firestore,
+    targetUserId,
   ]);
 
   // Função para limpar todos os dados
@@ -289,6 +276,23 @@ export default function LimitBalancePage() {
       localStorage.removeItem("lb_approvalDate");
       localStorage.removeItem("lb_referenceYear");
       localStorage.removeItem("lb_serviceCommitteeNotes");
+    }
+
+    if (firestore && targetUserId) {
+      const docRef = doc(firestore, 'users', targetUserId, 'limitBalance', 'current');
+      setDoc(docRef, {
+        expenses: {},
+        donations: {},
+        donationDetails: {},
+        deductions: { d1: "", d2: "", d3: "" },
+        adjustmentList: [{ id: "1", description: "Aumento tarifa de energia elétrica", amount: "", type: "+" }],
+        startMonth: format(new Date(), "yyyy-MM"),
+        approvedAmount: "",
+        approvalDate: format(new Date(), "yyyy-MM-dd"),
+        referenceYear: new Date().getFullYear().toString(),
+        serviceCommitteeNotes: "",
+        updatedAt: new Date().toISOString()
+      }, { merge: true }).catch(err => console.warn("Erro ao limpar dados no Firestore:", err));
     }
   };
 
@@ -1315,7 +1319,7 @@ export default function LimitBalancePage() {
                     <tr key={m.key} className="border-b hover:bg-slate-50/50">
                       <td className="p-2 border font-medium capitalize">{m.label}</td>
                       <td className="p-2 border text-right">
-                        {expenses[m.key] ? formatCurrency(parseFloat(expenses[m.key])) : "R$ 0,00"}
+                        {expenses[m.key] ? formatCurrency(parseCurrencyToNumber(expenses[m.key])) : "R$ 0,00"}
                       </td>
                       <td className="p-2 border text-right text-slate-700">
                         {donationDetails[m.key] ? (
@@ -1327,7 +1331,7 @@ export default function LimitBalancePage() {
                             <span className="font-bold text-slate-900">{formatCurrency(donationDetails[m.key].total)}</span>
                           </div>
                         ) : donations[m.key] ? (
-                          formatCurrency(parseFloat(donations[m.key]))
+                          formatCurrency(parseCurrencyToNumber(donations[m.key]))
                         ) : (
                           "—"
                         )}
@@ -1389,18 +1393,18 @@ export default function LimitBalancePage() {
                 </span>
               </div>
               {/* Discriminação de cada item de ajuste */}
-              {adjustmentList.filter(a => a.description || parseFloat(a.amount || "0") > 0).length > 0 && (
+              {adjustmentList.filter(a => a.description || parseCurrencyToNumber(a.amount) > 0).length > 0 && (
                 <div className="py-1 border-b space-y-1 text-[11px] text-slate-600">
                   <span className="font-medium text-slate-500">Itens discriminados:</span>
                   {adjustmentList
-                    .filter(a => a.description || parseFloat(a.amount || "0") > 0)
+                    .filter(a => a.description || parseCurrencyToNumber(a.amount) > 0)
                     .map((item, idx) => (
                       <div key={item.id || idx} className="flex justify-between pl-2">
                         <span>
                           {item.type} {item.description || "Ajuste sem descrição"}
                         </span>
                         <span className="font-mono">
-                          {item.type} {formatCurrency(parseFloat(item.amount || "0"))}
+                          {item.type} {formatCurrency(parseCurrencyToNumber(item.amount))}
                         </span>
                       </div>
                     ))}

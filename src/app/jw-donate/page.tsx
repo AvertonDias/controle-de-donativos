@@ -6,6 +6,7 @@ import { useUser, useFirestore } from "@/firebase";
 import { useTeamMembership, getStoredLinkedSecretary, getPendingInvite } from "@/lib/team-store";
 import { useUserSettings } from "@/lib/settings-store";
 import { useJwDonate, JwDonateData, calculatePreviousBalanceForMonth, JwDocEntry, JwDonateConfig } from "@/lib/jw-donate-store";
+import { parseCurrencyToNumber, handleBankInputFormat } from "@/lib/currency";
 import { JwDonateCard } from "@/components/ledger/jw-donate-card";
 import { MonthSelector } from "@/components/ledger/month-selector";
 import { generateAndOpenJwDonateReport, generateAndDownloadJwDonateReport } from "@/lib/report-generator";
@@ -260,7 +261,7 @@ export default function JwDonatePage() {
               <Button
                 variant="default"
                 onClick={() => {
-                  setBaseBalanceInput(baseBalance ? baseBalance.toString() : '');
+                  setBaseBalanceInput(baseBalance ? handleBankInputFormat(baseBalance) : '');
                   const currentMonthStr = format(selectedMonth, 'yyyy-MM');
                   setStartMonthInput(startMonth || currentMonthStr);
                   setIsBaseBalanceModalOpen(true);
@@ -375,7 +376,7 @@ export default function JwDonatePage() {
         <DialogContent className="sm:max-w-[420px]" hideCloseButton>
           <form onSubmit={(e) => {
             e.preventDefault();
-            const parsed = parseFloat(baseBalanceInput) || 0;
+            const parsed = parseCurrencyToNumber(baseBalanceInput);
             if (!startMonthInput) {
               toast({
                 variant: "destructive",
@@ -412,11 +413,11 @@ export default function JwDonatePage() {
                 </Label>
                 <Input
                   id="base-balance-input"
-                  type="number"
-                  step="0.01"
+                  type="text"
+                  inputMode="numeric"
                   placeholder="0,00"
-                  value={baseBalanceInput}
-                  onChange={(e) => setBaseBalanceInput(e.target.value)}
+                  value={baseBalanceInput ? (baseBalanceInput.includes(",") ? baseBalanceInput : handleBankInputFormat(baseBalanceInput)) : ""}
+                  onChange={(e) => setBaseBalanceInput(handleBankInputFormat(e.target.value))}
                   className="h-10 text-base font-semibold"
                   autoFocus
                   required

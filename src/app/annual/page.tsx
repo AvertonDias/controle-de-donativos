@@ -334,29 +334,29 @@ export default function AnnualSummaryPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="font-bold">Mês</TableHead>
-                    <TableHead className="font-bold">Obra Mundial (Caixa)</TableHead>
-                    <TableHead className="font-bold">Congregação (Caixa)</TableHead>
-                    <TableHead className="font-bold text-purple-700">donate.jw.org</TableHead>
-                    <TableHead className="text-right font-bold">Total do Mês</TableHead>
+                    <TableHead className="font-bold whitespace-nowrap">Mês</TableHead>
+                    <TableHead className="font-bold whitespace-nowrap">Obra Mundial (Caixa)</TableHead>
+                    <TableHead className="font-bold whitespace-nowrap">Congregação (Caixa)</TableHead>
+                    <TableHead className="font-bold text-purple-700 whitespace-nowrap">donate.jw.org</TableHead>
+                    <TableHead className="text-right font-bold whitespace-nowrap">Total do Mês</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {data.map((m) => (
                     <TableRow key={m.month}>
-                      <TableCell className="font-medium capitalize">
+                      <TableCell className="font-medium capitalize whitespace-nowrap">
                         {format(
                           new Date(year, parseInt(m.month) - 1, 1),
                           "MMMM",
                           { locale: ptBR }
                         )}
                       </TableCell>
-                      <TableCell>{formatCurrency(m.worldwideWork)}</TableCell>
-                      <TableCell>{formatCurrency(m.congregation)}</TableCell>
-                      <TableCell className="font-medium text-purple-900">
+                      <TableCell className="whitespace-nowrap">{formatCurrency(m.worldwideWork)}</TableCell>
+                      <TableCell className="whitespace-nowrap">{formatCurrency(m.congregation)}</TableCell>
+                      <TableCell className="font-medium text-purple-900 whitespace-nowrap">
                         {m.jwDonate > 0 ? formatCurrency(m.jwDonate) : "—"}
                       </TableCell>
-                      <TableCell className="text-right font-bold text-primary">
+                      <TableCell className="text-right font-bold text-primary whitespace-nowrap">
                         {formatCurrency(m.total)}
                       </TableCell>
                     </TableRow>
@@ -364,13 +364,13 @@ export default function AnnualSummaryPage() {
                 </TableBody>
                 <TableFooter>
                   <TableRow className="font-bold bg-muted/50">
-                    <TableCell>Total Anual</TableCell>
-                    <TableCell>{formatCurrency(annualTotals.worldwideWork)}</TableCell>
-                    <TableCell>{formatCurrency(annualTotals.congregation)}</TableCell>
-                    <TableCell className="text-purple-900">
+                    <TableCell className="whitespace-nowrap">Total Anual</TableCell>
+                    <TableCell className="whitespace-nowrap">{formatCurrency(annualTotals.worldwideWork)}</TableCell>
+                    <TableCell className="whitespace-nowrap">{formatCurrency(annualTotals.congregation)}</TableCell>
+                    <TableCell className="text-purple-900 whitespace-nowrap">
                       {formatCurrency(annualTotals.jwDonate)}
                     </TableCell>
-                    <TableCell className="text-right text-primary text-base">
+                    <TableCell className="text-right text-primary text-base whitespace-nowrap">
                       {formatCurrency(annualTotals.total)}
                     </TableCell>
                   </TableRow>

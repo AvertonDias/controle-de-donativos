@@ -18,6 +18,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { Globe, Lock, Pencil, FileText, FileDown, Eye, CheckCircle, ShieldAlert, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
 import { JwDonateData } from '@/lib/jw-donate-store';
 import { AppRole } from '@/lib/role-store';
+import { parseCurrencyToNumber, handleBankInputFormat } from '@/lib/currency';
 import { format } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { useToast } from '@/hooks/use-toast';
@@ -62,14 +63,14 @@ export function JwDonateCard({
   };
 
   const handleOpenEditMonthlyAmount = () => {
-    setMonthlyAmountInput(jwData.monthlyAmount ? jwData.monthlyAmount.toString() : '');
+    setMonthlyAmountInput(jwData.monthlyAmount ? handleBankInputFormat(jwData.monthlyAmount) : '');
     setNotesInput(jwData.notes || '');
     setIsMonthlyAmountOpen(true);
   };
 
   const handleSaveMonthlyAmount = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = parseFloat(monthlyAmountInput) || 0;
+    const parsed = parseCurrencyToNumber(monthlyAmountInput);
     onUpdate({ monthlyAmount: parsed, notes: notesInput.trim() });
     setIsMonthlyAmountOpen(false);
     toast({
@@ -79,14 +80,14 @@ export function JwDonateCard({
   };
 
   const handleOpenEditWithdrawal = () => {
-    setWithdrawalInput(jwData.withdrawalAmount ? jwData.withdrawalAmount.toString() : '');
+    setWithdrawalInput(jwData.withdrawalAmount ? handleBankInputFormat(jwData.withdrawalAmount) : '');
     setWithdrawalNotesInput(jwData.withdrawalNotes || '');
     setIsWithdrawalOpen(true);
   };
 
   const handleSaveWithdrawal = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = parseFloat(withdrawalInput) || 0;
+    const parsed = parseCurrencyToNumber(withdrawalInput);
     onUpdate({ withdrawalAmount: parsed, withdrawalNotes: withdrawalNotesInput.trim() });
     setIsWithdrawalOpen(false);
     toast({
@@ -251,11 +252,11 @@ export function JwDonateCard({
                 </Label>
                 <Input
                   id="monthly-amount-input"
-                  type="number"
-                  step="0.01"
+                  type="text"
+                  inputMode="numeric"
                   placeholder="0,00"
-                  value={monthlyAmountInput}
-                  onChange={(e) => setMonthlyAmountInput(e.target.value)}
+                  value={monthlyAmountInput ? (monthlyAmountInput.includes(",") ? monthlyAmountInput : handleBankInputFormat(monthlyAmountInput)) : ""}
+                  onChange={(e) => setMonthlyAmountInput(handleBankInputFormat(e.target.value))}
                   className="h-10 text-base font-semibold"
                   autoFocus
                   required
@@ -309,11 +310,11 @@ export function JwDonateCard({
                 </Label>
                 <Input
                   id="withdrawal-amount-input"
-                  type="number"
-                  step="0.01"
+                  type="text"
+                  inputMode="numeric"
                   placeholder="0,00"
-                  value={withdrawalInput}
-                  onChange={(e) => setWithdrawalInput(e.target.value)}
+                  value={withdrawalInput ? (withdrawalInput.includes(",") ? withdrawalInput : handleBankInputFormat(withdrawalInput)) : ""}
+                  onChange={(e) => setWithdrawalInput(handleBankInputFormat(e.target.value))}
                   className="h-10 text-base font-semibold border-rose-300 focus:ring-rose-500"
                   autoFocus
                   required
