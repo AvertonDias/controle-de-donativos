@@ -1,14 +1,28 @@
-
 "use client";
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useUser, useFirestore } from "@/firebase";
 import { useTeamMembership } from "@/lib/team-store";
-import { collection, getDocs } from "firebase/firestore";
-import { Menu, Globe, Users, Wallet, ChevronLeft, ChevronRight, Calendar } from "lucide-react";
+import { collection, getDocs, doc, getDoc } from "firebase/firestore";
+import {
+  Menu,
+  Globe,
+  Users,
+  Wallet,
+  ChevronLeft,
+  ChevronRight,
+  Calendar,
+  CreditCard,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  CardDescription,
+} from "@/components/ui/card";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { SidebarTrigger } from "@/components/ui/sidebar";
@@ -20,6 +34,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableFooter,
 } from "@/components/ui/table";
 import {
   Popover,
@@ -32,6 +47,7 @@ interface MonthlyTotal {
   month: string;
   worldwideWork: number;
   congregation: number;
+  jwDonate: number;
   total: number;
 }
 
@@ -45,7 +61,7 @@ export default function AnnualSummaryPage() {
   const [loading, setLoading] = React.useState(true);
   const [isPopoverOpen, setIsPopoverOpen] = React.useState(false);
 
-  // Gera uma lista de anos para o seletor (ex: 2020 até 2030)
+  // Lista de anos para o seletor (2020 até 2030)
   const availableYears = React.useMemo(() => {
     const list = [];
     for (let i = 2020; i <= 2030; i++) {
@@ -62,7 +78,7 @@ export default function AnnualSummaryPage() {
 
   React.useEffect(() => {
     if (userLoading || teamLoading) return;
-    
+
     const targetId = effectiveUserId || user?.uid;
     if (!targetId || !firestore) {
       setLoading(false);
@@ -76,26 +92,53 @@ export default function AnnualSummaryPage() {
 
       try {
         for (let m = 1; m <= 12; m++) {
-          const monthStr = m.toString().padStart(2, '0');
-          const entriesRef = collection(firestore, 'users', targetId, 'donations', yearStr, 'months', monthStr, 'entries');
-          const snapshot = await getDocs(entriesRef);
-          
+          const monthStr = m.toString().padStart(2, "0");
+          const docId = `${yearStr}-${monthStr}`;
+
+          // 1. Donativos físicos da caixa (Obra Mundial e Congregação)
           let worldwide = 0;
           let congregation = 0;
-          let total = 0;
 
-          snapshot.forEach(doc => {
-            const entry = doc.data();
-            worldwide += entry.worldwideWork || 0;
-            congregation += entry.congregation || 0;
-            total += entry.dailySum || 0;
-          });
+          try {
+            const entriesRef = collection(
+              firestore,
+              "users",
+              targetId,
+              "donations",
+              yearStr,
+              "months",
+              monthStr,
+              "entries"
+            );
+            const snapshot = await getDocs(entriesRef);
+            snapshot.forEach((docSnap) => {
+              const entry = docSnap.data();
+              worldwide += entry.worldwideWork || 0;
+              congregation += entry.congregation || 0;
+            });
+          } catch (err) {
+            console.warn(`Erro ao buscar donativos da caixa de ${monthStr}/${yearStr}`, err);
+          }
+
+          // 2. Entradas do donate.jw.org
+          let jwAmount = 0;
+          try {
+            const jwDocRef = doc(firestore, "users", targetId, "jwDonate", docId);
+            const jwSnap = await getDoc(jwDocRef);
+            if (jwSnap.exists()) {
+              const jwData = jwSnap.data();
+              jwAmount = typeof jwData.monthlyAmount === "number" ? jwData.monthlyAmount : 0;
+            }
+          } catch (err) {
+            console.warn(`Erro ao buscar donate.jw.org de ${docId}`, err);
+          }
 
           monthsData.push({
             month: monthStr,
             worldwideWork: worldwide,
             congregation: congregation,
-            total: total
+            jwDonate: jwAmount,
+            total: worldwide + congregation + jwAmount,
           });
         }
         setData(monthsData);
@@ -110,24 +153,30 @@ export default function AnnualSummaryPage() {
   }, [user, userLoading, teamLoading, effectiveUserId, year, firestore]);
 
   const annualTotals = React.useMemo(() => {
-    return data.reduce((acc, curr) => ({
-      worldwideWork: acc.worldwideWork + curr.worldwideWork,
-      congregation: acc.congregation + curr.congregation,
-      total: acc.total + curr.total
-    }), { worldwideWork: 0, congregation: 0, total: 0 });
+    return data.reduce(
+      (acc, curr) => ({
+        worldwideWork: acc.worldwideWork + curr.worldwideWork,
+        congregation: acc.congregation + curr.congregation,
+        jwDonate: acc.jwDonate + curr.jwDonate,
+        total: acc.total + curr.total,
+      }),
+      { worldwideWork: 0, congregation: 0, jwDonate: 0, total: 0 }
+    );
   }, [data]);
 
   const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat('pt-BR', {
-      style: 'currency',
-      currency: 'BRL',
+    return new Intl.NumberFormat("pt-BR", {
+      style: "currency",
+      currency: "BRL",
     }).format(value);
   };
 
   if (userLoading || loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="animate-pulse text-primary font-headline text-xl">consolidando dados anuais...</div>
+        <div className="animate-pulse text-primary font-headline text-xl">
+          Consolidando dados anuais...
+        </div>
       </div>
     );
   }
@@ -141,10 +190,10 @@ export default function AnnualSummaryPage() {
           </SidebarTrigger>
           <div className="flex items-center gap-2">
             <div className="relative h-8 w-8 overflow-hidden rounded-lg">
-              <Image 
-                src="/Icon.png" 
-                alt="Logo" 
-                fill 
+              <Image
+                src="/Icon.png"
+                alt="Logo"
+                fill
                 sizes="32px"
                 className="object-cover"
               />
@@ -159,19 +208,19 @@ export default function AnnualSummaryPage() {
       <main className="max-w-5xl mx-auto px-4 pt-16 animate-in fade-in slide-in-from-bottom-4 duration-700">
         <div className="mt-8 flex items-center gap-2">
           <div className="flex items-center bg-white p-1 rounded-xl border shadow-sm">
-            <Button 
-              variant="ghost" 
-              size="icon" 
+            <Button
+              variant="ghost"
+              size="icon"
               className="h-9 w-9"
               onClick={() => setYear(year - 1)}
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
-            
+
             <Popover open={isPopoverOpen} onOpenChange={setIsPopoverOpen}>
               <PopoverTrigger asChild>
-                <Button 
-                  variant="ghost" 
+                <Button
+                  variant="ghost"
                   className="px-4 flex items-center gap-2 h-9 hover:bg-muted/50"
                 >
                   <Calendar className="h-4 w-4 text-primary" />
@@ -189,7 +238,8 @@ export default function AnnualSummaryPage() {
                       size="sm"
                       className={cn(
                         "text-sm font-bold",
-                        year === y && "bg-primary text-white hover:bg-primary hover:text-white"
+                        year === y &&
+                          "bg-primary text-white hover:bg-primary hover:text-white"
                       )}
                       onClick={() => {
                         setYear(y);
@@ -203,9 +253,9 @@ export default function AnnualSummaryPage() {
               </PopoverContent>
             </Popover>
 
-            <Button 
-              variant="ghost" 
-              size="icon" 
+            <Button
+              variant="ghost"
+              size="icon"
               className="h-9 w-9"
               onClick={() => setYear(year + 1)}
             >
@@ -214,75 +264,119 @@ export default function AnnualSummaryPage() {
           </div>
         </div>
 
-        <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+        {/* Cartões de Resumo Anual (4 colunas para incluir Donate) */}
+        <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           <Card className="border-none shadow-sm bg-blue-50">
             <CardHeader className="pb-2">
-              <CardTitle className="text-xs font-bold text-blue-600 uppercase tracking-widest flex items-center gap-2">
-                <Globe className="h-4 w-4" /> Obra Mundial (Ano)
+              <CardTitle className="text-xs font-bold text-blue-600 uppercase tracking-widest flex items-center gap-1.5">
+                <Globe className="h-4 w-4" /> Obra Mundial (Caixa)
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold font-headline text-blue-900">
+              <div className="text-xl font-bold font-headline text-blue-900">
                 {formatCurrency(annualTotals.worldwideWork)}
               </div>
             </CardContent>
           </Card>
+
           <Card className="border-none shadow-sm bg-indigo-50">
             <CardHeader className="pb-2">
-              <CardTitle className="text-xs font-bold text-indigo-600 uppercase tracking-widest flex items-center gap-2">
-                <Users className="h-4 w-4" /> Congregação (Ano)
+              <CardTitle className="text-xs font-bold text-indigo-600 uppercase tracking-widest flex items-center gap-1.5">
+                <Users className="h-4 w-4" /> Congregação (Caixa)
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold font-headline text-indigo-900">
+              <div className="text-xl font-bold font-headline text-indigo-900">
                 {formatCurrency(annualTotals.congregation)}
               </div>
             </CardContent>
           </Card>
+
+          <Card className="border-none shadow-sm bg-purple-50">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-xs font-bold text-purple-600 uppercase tracking-widest flex items-center gap-1.5">
+                <CreditCard className="h-4 w-4" /> donate.jw.org
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="text-xl font-bold font-headline text-purple-900">
+                {formatCurrency(annualTotals.jwDonate)}
+              </div>
+            </CardContent>
+          </Card>
+
           <Card className="border-none shadow-sm bg-primary/5 border-primary/10">
             <CardHeader className="pb-2">
-              <CardTitle className="text-xs font-bold text-primary uppercase tracking-widest flex items-center gap-2">
+              <CardTitle className="text-xs font-bold text-primary uppercase tracking-widest flex items-center gap-1.5">
                 <Wallet className="h-4 w-4" /> Total Consolidado
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold font-headline text-primary">
+              <div className="text-xl font-bold font-headline text-primary">
                 {formatCurrency(annualTotals.total)}
               </div>
             </CardContent>
           </Card>
         </div>
 
-        <Card>
+        {/* Tabela de Detalhamento por Mês */}
+        <Card className="shadow-sm">
           <CardHeader>
-            <CardTitle className="font-headline text-2xl text-primary">Detalhamento por Mês</CardTitle>
-            <CardDescription>Valores acumulados em cada período de {year}</CardDescription>
+            <CardTitle className="font-headline text-2xl text-primary">
+              Detalhamento por Mês
+            </CardTitle>
+            <CardDescription>
+              Valores acumulados da Caixa de Donativos e do donate.jw.org em {year}
+            </CardDescription>
           </CardHeader>
           <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="font-bold">Mês</TableHead>
-                  <TableHead className="font-bold">Obra Mundial</TableHead>
-                  <TableHead className="font-bold">Congregação</TableHead>
-                  <TableHead className="text-right font-bold">Total</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {data.map((m) => (
-                  <TableRow key={m.month}>
-                    <TableCell className="font-medium capitalize">
-                      {format(new Date(year, parseInt(m.month) - 1, 1), "MMMM", { locale: ptBR })}
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="font-bold">Mês</TableHead>
+                    <TableHead className="font-bold">Obra Mundial (Caixa)</TableHead>
+                    <TableHead className="font-bold">Congregação (Caixa)</TableHead>
+                    <TableHead className="font-bold text-purple-700">donate.jw.org</TableHead>
+                    <TableHead className="text-right font-bold">Total do Mês</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {data.map((m) => (
+                    <TableRow key={m.month}>
+                      <TableCell className="font-medium capitalize">
+                        {format(
+                          new Date(year, parseInt(m.month) - 1, 1),
+                          "MMMM",
+                          { locale: ptBR }
+                        )}
+                      </TableCell>
+                      <TableCell>{formatCurrency(m.worldwideWork)}</TableCell>
+                      <TableCell>{formatCurrency(m.congregation)}</TableCell>
+                      <TableCell className="font-medium text-purple-900">
+                        {m.jwDonate > 0 ? formatCurrency(m.jwDonate) : "—"}
+                      </TableCell>
+                      <TableCell className="text-right font-bold text-primary">
+                        {formatCurrency(m.total)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+                <TableFooter>
+                  <TableRow className="font-bold bg-muted/50">
+                    <TableCell>Total Anual</TableCell>
+                    <TableCell>{formatCurrency(annualTotals.worldwideWork)}</TableCell>
+                    <TableCell>{formatCurrency(annualTotals.congregation)}</TableCell>
+                    <TableCell className="text-purple-900">
+                      {formatCurrency(annualTotals.jwDonate)}
                     </TableCell>
-                    <TableCell>{formatCurrency(m.worldwideWork)}</TableCell>
-                    <TableCell>{formatCurrency(m.congregation)}</TableCell>
-                    <TableCell className="text-right font-bold text-primary">
-                      {formatCurrency(m.total)}
+                    <TableCell className="text-right text-primary text-base">
+                      {formatCurrency(annualTotals.total)}
                     </TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableFooter>
+              </Table>
+            </div>
           </CardContent>
         </Card>
       </main>

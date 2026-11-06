@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { LedgerEntry } from '@/lib/ledger-store';
 import { FileText, DollarSign } from "lucide-react";
 import { cn } from '@/lib/utils';
+import { parseCurrencyToNumber, handleBankInputFormat } from '@/lib/currency';
 
 interface EditEntryModalProps {
   entry: LedgerEntry | null;
@@ -42,8 +43,8 @@ export function EditEntryModal({ entry, onClose, onUpdate }: EditEntryModalProps
       setEntryType(isObsOnly ? 'observation_only' : 'values');
       setFormData({
         date: entry.date,
-        worldwideWork: entry.worldwideWork ? entry.worldwideWork.toString() : '',
-        congregation: entry.congregation ? entry.congregation.toString() : '',
+        worldwideWork: entry.worldwideWork ? handleBankInputFormat(entry.worldwideWork) : '',
+        congregation: entry.congregation ? handleBankInputFormat(entry.congregation) : '',
         observations: entry.observations || '',
         filledBy: entry.filledBy || '',
         checkedBy: entry.checkedBy || '',
@@ -59,8 +60,8 @@ export function EditEntryModal({ entry, onClose, onUpdate }: EditEntryModalProps
 
     onUpdate(entry.id, entry.date, {
       date: formData.date,
-      worldwideWork: isObsOnly ? 0 : (parseFloat(formData.worldwideWork) || 0),
-      congregation: isObsOnly ? 0 : (parseFloat(formData.congregation) || 0),
+      worldwideWork: isObsOnly ? 0 : parseCurrencyToNumber(formData.worldwideWork),
+      congregation: isObsOnly ? 0 : parseCurrencyToNumber(formData.congregation),
       observations: formData.observations,
       filledBy: formData.filledBy?.trim() || undefined,
       checkedBy: formData.checkedBy?.trim() || undefined,
@@ -139,11 +140,11 @@ export function EditEntryModal({ entry, onClose, onUpdate }: EditEntryModalProps
                     </Label>
                     <Input
                       id="edit-worldwide"
-                      type="number"
-                      step="0.01"
+                      type="text"
+                      inputMode="numeric"
                       placeholder="0,00"
-                      value={formData.worldwideWork}
-                      onChange={(e) => setFormData({ ...formData, worldwideWork: e.target.value })}
+                      value={formData.worldwideWork ? (formData.worldwideWork.includes(",") ? formData.worldwideWork : handleBankInputFormat(formData.worldwideWork)) : ""}
+                      onChange={(e) => setFormData({ ...formData, worldwideWork: handleBankInputFormat(e.target.value) })}
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -152,11 +153,11 @@ export function EditEntryModal({ entry, onClose, onUpdate }: EditEntryModalProps
                     </Label>
                     <Input
                       id="edit-congregation"
-                      type="number"
-                      step="0.01"
+                      type="text"
+                      inputMode="numeric"
                       placeholder="0,00"
-                      value={formData.congregation}
-                      onChange={(e) => setFormData({ ...formData, congregation: e.target.value })}
+                      value={formData.congregation ? (formData.congregation.includes(",") ? formData.congregation : handleBankInputFormat(formData.congregation)) : ""}
+                      onChange={(e) => setFormData({ ...formData, congregation: handleBankInputFormat(e.target.value) })}
                     />
                   </div>
                 </div>
@@ -169,7 +170,7 @@ export function EditEntryModal({ entry, onClose, onUpdate }: EditEntryModalProps
                   <div className="p-3 bg-primary/5 rounded-xl border border-primary/20 flex items-center justify-between">
                     <span className="text-xs font-semibold text-muted-foreground">Soma (Obra Mundial + Congregação)</span>
                     <span className="text-xl font-bold font-headline text-primary">
-                      {((parseFloat(formData.worldwideWork) || 0) + (parseFloat(formData.congregation) || 0)).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
+                      {(parseCurrencyToNumber(formData.worldwideWork) + parseCurrencyToNumber(formData.congregation)).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}
                     </span>
                   </div>
                 </div>

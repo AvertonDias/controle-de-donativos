@@ -455,6 +455,28 @@ export interface LimitBalancePdfData {
   accountsServantName?: string;
 }
 
+const parseCurrencyToNumber = (val: string | number | undefined): number => {
+  if (val === undefined || val === null || val === "") return 0;
+  if (typeof val === "number") return isNaN(val) ? 0 : val;
+
+  const str = String(val).trim();
+  if (!str) return 0;
+
+  if (str.includes(",")) {
+    const digits = str.replace(/\D/g, "");
+    if (!digits) return 0;
+    return parseInt(digits, 10) / 100;
+  }
+
+  if (/^\d+(\.\d+)?$/.test(str)) {
+    return parseFloat(str);
+  }
+
+  const digits = str.replace(/\D/g, "");
+  if (!digits) return 0;
+  return parseInt(digits, 10) / 100;
+};
+
 export function generateAndDownloadLimitBalancePdf(data: LimitBalancePdfData) {
   const doc = new jsPDF();
   
@@ -466,21 +488,21 @@ export function generateAndDownloadLimitBalancePdf(data: LimitBalancePdfData) {
 
   // Cálculos matemáticos
   const totalExpensesRaw = data.months.reduce(
-    (acc, m) => acc + (parseFloat(data.expenses[m.key]) || 0),
+    (acc, m) => acc + parseCurrencyToNumber(data.expenses[m.key]),
     0
   );
   const totalDonationsRaw = data.months.reduce(
-    (acc, m) => acc + (parseFloat(data.donations[m.key]) || 0),
+    (acc, m) => acc + parseCurrencyToNumber(data.donations[m.key]),
     0
   );
-  const d1 = parseFloat(data.deductions.d1 || "0");
-  const d2 = parseFloat(data.deductions.d2 || "0");
-  const d3 = parseFloat(data.deductions.d3 || "0");
+  const d1 = parseCurrencyToNumber(data.deductions.d1);
+  const d2 = parseCurrencyToNumber(data.deductions.d2);
+  const d3 = parseCurrencyToNumber(data.deductions.d3);
   const totalDeductions = d1 + d2 + d3;
 
   const A = Math.max(0, totalExpensesRaw - totalDeductions);
   const B = data.adjustmentList.reduce((acc, curr) => {
-    const val = parseFloat(curr.amount || "0");
+    const val = parseCurrencyToNumber(curr.amount);
     if (isNaN(val)) return acc;
     return curr.type === "-" ? acc - val : acc + val;
   }, 0);
@@ -555,12 +577,12 @@ export function generateAndDownloadLimitBalancePdf(data: LimitBalancePdfData) {
 
   // Tabela 1: Despesas dos 12 meses (Fonte 8pt, CellPadding 1.4pt)
   const tableRows = data.months.map((m) => {
-    const expVal = data.expenses[m.key] ? parseFloat(data.expenses[m.key]) : 0;
+    const expVal = parseCurrencyToNumber(data.expenses[m.key]);
     const donDet = data.donationDetails[m.key];
     const donStr = donDet
       ? `Caixa: ${formatCurrency(donDet.box)} + Donate: ${formatCurrency(donDet.donate)} = ${formatCurrency(donDet.total)}`
       : data.donations[m.key]
-      ? formatCurrency(parseFloat(data.donations[m.key]))
+      ? formatCurrency(parseCurrencyToNumber(data.donations[m.key]))
       : "—";
 
     return [m.label, formatCurrency(expVal), donStr];

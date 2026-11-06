@@ -44,6 +44,66 @@ export interface AdjustmentItem {
   type: "+" | "-";
 }
 
+/**
+ * Converte qualquer formato (string banco "1.255,57", string antiga "1255.57", ou número)
+ * em um float numérico seguro para cálculos.
+ */
+const parseCurrencyToNumber = (val: string | number | undefined): number => {
+  if (val === undefined || val === null || val === "") return 0;
+  if (typeof val === "number") return isNaN(val) ? 0 : val;
+
+  const str = String(val).trim();
+  if (!str) return 0;
+
+  if (str.includes(",")) {
+    const digits = str.replace(/\D/g, "");
+    if (!digits) return 0;
+    return parseInt(digits, 10) / 100;
+  }
+
+  if (/^\d+(\.\d+)?$/.test(str)) {
+    return parseFloat(str);
+  }
+
+  const digits = str.replace(/\D/g, "");
+  if (!digits) return 0;
+  return parseInt(digits, 10) / 100;
+};
+
+/**
+ * Formata em tempo real no estilo aplicativo de banco ("1.255,57")
+ */
+const handleBankInputFormat = (inputStr: string | number | undefined): string => {
+  if (inputStr === undefined || inputStr === null || inputStr === "") return "";
+  
+  if (typeof inputStr === "number") {
+    if (isNaN(inputStr) || inputStr === 0) return "";
+    return new Intl.NumberFormat("pt-BR", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(inputStr);
+  }
+
+  const str = String(inputStr).trim();
+  if (!str) return "";
+
+  if (/^\d+\.\d+$/.test(str) && !str.includes(",")) {
+    const num = parseFloat(str);
+    return new Intl.NumberFormat("pt-BR", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(num);
+  }
+
+  const digits = str.replace(/\D/g, "");
+  if (!digits) return "";
+  const numValue = parseInt(digits, 10) / 100;
+  return new Intl.NumberFormat("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(numValue);
+};
+
 export default function LimitBalancePage() {
   const [activeTab, setActiveTab] = React.useState("passo1");
   const { toast } = useToast();
@@ -306,7 +366,7 @@ export default function LimitBalancePage() {
         const totalMonthDonations = boxCongAmount + jwDonateAmount;
 
         if (totalMonthDonations > 0 || boxCongAmount > 0 || jwDonateAmount > 0) {
-          newDonations[m.key] = totalMonthDonations.toFixed(2);
+          newDonations[m.key] = handleBankInputFormat(totalMonthDonations);
           newDetails[m.key] = {
             box: boxCongAmount,
             donate: jwDonateAmount,
@@ -336,18 +396,18 @@ export default function LimitBalancePage() {
 
   // Cálculos matemáticos
   const totalExpensesRaw = months.reduce(
-    (acc, m) => acc + (parseFloat(expenses[m.key]) || 0),
+    (acc, m) => acc + parseCurrencyToNumber(expenses[m.key]),
     0
   );
   const totalDonationsRaw = months.reduce(
-    (acc, m) => acc + (parseFloat(donations[m.key]) || 0),
+    (acc, m) => acc + parseCurrencyToNumber(donations[m.key]),
     0
   );
   const avgDonations = totalDonationsRaw / 12;
 
-  const d1 = parseFloat(deductions.d1 || "0");
-  const d2 = parseFloat(deductions.d2 || "0");
-  const d3 = parseFloat(deductions.d3 || "0");
+  const d1 = parseCurrencyToNumber(deductions.d1);
+  const d2 = parseCurrencyToNumber(deductions.d2);
+  const d3 = parseCurrencyToNumber(deductions.d3);
   const totalDeductions = d1 + d2 + d3;
 
   // Valor A = Despesas dos 12 meses - deduções específicas
@@ -379,7 +439,7 @@ export default function LimitBalancePage() {
 
   // Valor B = Soma algébrica dos ajustes previstos (+ aumentos, - reduções)
   const B = adjustmentList.reduce((acc, curr) => {
-    const val = parseFloat(curr.amount || "0");
+    const val = parseCurrencyToNumber(curr.amount);
     if (isNaN(val)) return acc;
     return curr.type === "-" ? acc - val : acc + val;
   }, 0);
@@ -391,7 +451,7 @@ export default function LimitBalancePage() {
   const minLimit = C * 2;
   const maxLimit = C * 3;
 
-  const parsedApproved = parseFloat(approvedAmount || "0");
+  const parsedApproved = parseCurrencyToNumber(approvedAmount);
   const isApprovedValid =
     parsedApproved > 0 &&
     parsedApproved >= minLimit - 0.01 &&
@@ -615,13 +675,13 @@ export default function LimitBalancePage() {
                           Total Despesas (S-30)
                         </Label>
                         <Input
-                          type="number"
-                          step="0.01"
-                          value={expenses[m.key] || ""}
+                          type="text"
+                          inputMode="numeric"
+                          value={expenses[m.key] ? (expenses[m.key].includes(",") ? expenses[m.key] : handleBankInputFormat(expenses[m.key])) : ""}
                           onChange={(e) =>
                             setExpenses((prev) => ({
                               ...prev,
-                              [m.key]: e.target.value,
+                              [m.key]: handleBankInputFormat(e.target.value),
                             }))
                           }
                           placeholder="0,00"
@@ -661,11 +721,11 @@ export default function LimitBalancePage() {
 
                         <div className="relative">
                           <Input
-                            type="number"
-                            step="0.01"
-                            value={donations[m.key] || ""}
+                            type="text"
+                            inputMode="numeric"
+                            value={donations[m.key] ? (donations[m.key].includes(",") ? donations[m.key] : handleBankInputFormat(donations[m.key])) : ""}
                             onChange={(e) => {
-                              const val = e.target.value;
+                              const val = handleBankInputFormat(e.target.value);
                               setDonations((prev) => ({
                                 ...prev,
                                 [m.key]: val,
@@ -724,11 +784,11 @@ export default function LimitBalancePage() {
                       Apenas fundos que sobraram na conta
                     </p>
                     <Input
-                      type="number"
-                      step="0.01"
-                      value={deductions.d1}
+                      type="text"
+                      inputMode="numeric"
+                      value={deductions.d1 ? (deductions.d1.includes(",") ? deductions.d1 : handleBankInputFormat(deductions.d1)) : ""}
                       onChange={(e) =>
-                        setDeductions((p) => ({ ...p, d1: e.target.value }))
+                        setDeductions((p) => ({ ...p, d1: handleBankInputFormat(e.target.value) }))
                       }
                       placeholder="0,00"
                     />
@@ -742,11 +802,11 @@ export default function LimitBalancePage() {
                       Valor além do acordo mensal
                     </p>
                     <Input
-                      type="number"
-                      step="0.01"
-                      value={deductions.d2}
+                      type="text"
+                      inputMode="numeric"
+                      value={deductions.d2 ? (deductions.d2.includes(",") ? deductions.d2 : handleBankInputFormat(deductions.d2)) : ""}
                       onChange={(e) =>
-                        setDeductions((p) => ({ ...p, d2: e.target.value }))
+                        setDeductions((p) => ({ ...p, d2: handleBankInputFormat(e.target.value) }))
                       }
                       placeholder="0,00"
                     />
@@ -760,11 +820,11 @@ export default function LimitBalancePage() {
                       Pagas e listadas no S-30
                     </p>
                     <Input
-                      type="number"
-                      step="0.01"
-                      value={deductions.d3}
+                      type="text"
+                      inputMode="numeric"
+                      value={deductions.d3 ? (deductions.d3.includes(",") ? deductions.d3 : handleBankInputFormat(deductions.d3)) : ""}
                       onChange={(e) =>
-                        setDeductions((p) => ({ ...p, d3: e.target.value }))
+                        setDeductions((p) => ({ ...p, d3: handleBankInputFormat(e.target.value) }))
                       }
                       placeholder="0,00"
                     />
@@ -906,11 +966,11 @@ export default function LimitBalancePage() {
                           Valor Estimado (R$)
                         </Label>
                         <Input
-                          type="number"
-                          step="0.01"
-                          value={item.amount}
+                          type="text"
+                          inputMode="numeric"
+                          value={item.amount ? (item.amount.includes(",") ? item.amount : handleBankInputFormat(item.amount)) : ""}
                           onChange={(e) =>
-                            handleUpdateAdjustment(item.id, "amount", e.target.value)
+                            handleUpdateAdjustment(item.id, "amount", handleBankInputFormat(e.target.value))
                           }
                           placeholder="0,00"
                           className="h-9 text-xs font-semibold"
@@ -1139,10 +1199,10 @@ export default function LimitBalancePage() {
                       Valor do Saldo Limite Aprovado (R$)
                     </Label>
                     <Input
-                      type="number"
-                      step="0.01"
-                      value={approvedAmount}
-                      onChange={(e) => setApprovedAmount(e.target.value)}
+                      type="text"
+                      inputMode="numeric"
+                      value={approvedAmount ? (approvedAmount.includes(",") ? approvedAmount : handleBankInputFormat(approvedAmount)) : ""}
+                      onChange={(e) => setApprovedAmount(handleBankInputFormat(e.target.value))}
                       placeholder="0,00"
                       className="font-bold text-base"
                     />
