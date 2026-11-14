@@ -32,14 +32,14 @@ export function GuideModal() {
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm sm:text-base font-bold text-slate-900 group-hover:text-indigo-900 transition-colors">
-                  Guia Oficial de Cálculo do Saldo Limite (S-27b)
+                  Guia de Cálculo do Saldo Limite (S-27b)
                 </h3>
                 <span className="text-[10px] font-bold uppercase tracking-wider bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full">
                   Instruções Passo a Passo
                 </span>
               </div>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Consulte as regras oficiais, deduções permitidas no Valor A, ajustes no Valor B e diretrizes para aprovação dos anciãos.
+                Consulte as regras do S-27b, deduções permitidas no Valor A, ajustes no Valor B e diretrizes para aprovação dos anciãos.
               </p>
             </div>
           </div>
@@ -66,7 +66,7 @@ export function GuideModal() {
             Como Calcular o Saldo Limite da Congregação
           </DialogTitle>
           <p className="text-xs text-muted-foreground mt-1">
-            Guia oficial passo a passo para coletar os dados, realizar as deduções corretas e registrar a aprovação da Comissão de Serviço.
+            Guia passo a passo para coletar os dados, realizar as deduções corretas e registrar a aprovação da Comissão de Serviço.
           </p>
         </DialogHeader>
 

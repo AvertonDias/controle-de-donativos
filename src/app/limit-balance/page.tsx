@@ -23,8 +23,7 @@ import {
   Plus,
   Trash2,
   FileDown,
-  Cloud,
-  CloudOff,
+  Lock,
 } from "lucide-react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -126,7 +125,7 @@ export default function LimitBalancePage() {
   const [expenses, setExpenses] = React.useState<Record<string, string>>({});
   const [donations, setDonations] = React.useState<Record<string, string>>({});
   const [donationDetails, setDonationDetails] = React.useState<
-    Record<string, { box: number; donate: number; total: number }>
+    Record<string, { box: number; donate: number; transfers?: number; total: number }>
   >({});
   const [deductions, setDeductions] = React.useState<{ d1: string; d2: string; d3: string }>({
     d1: "",
@@ -143,7 +142,6 @@ export default function LimitBalancePage() {
   const [serviceCommitteeNotes, setServiceCommitteeNotes] = React.useState<string>("");
 
   const [isPullingDonations, setIsPullingDonations] = React.useState(false);
-  const [cloudSyncStatus, setCloudSyncStatus] = React.useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [isLoadedFromCloud, setIsLoadedFromCloud] = React.useState(false);
 
   // Carregar dados iniciais do localStorage na montagem do cliente
@@ -192,7 +190,6 @@ export default function LimitBalancePage() {
           if (cloudData.serviceCommitteeNotes) setServiceCommitteeNotes(cloudData.serviceCommitteeNotes);
         }
         setIsLoadedFromCloud(true);
-        setCloudSyncStatus('saved');
       } catch (err) {
         console.warn("Erro ao carregar dados do Saldo Limite do Firestore:", err);
         setIsLoadedFromCloud(true);
@@ -222,7 +219,6 @@ export default function LimitBalancePage() {
 
     if (!firestore || !targetUserId || !isLoadedFromCloud) return;
 
-    setCloudSyncStatus('saving');
     const timer = setTimeout(async () => {
       try {
         const docRef = doc(firestore, 'users', targetUserId, 'limitBalance', 'current');
@@ -239,10 +235,8 @@ export default function LimitBalancePage() {
           serviceCommitteeNotes,
           updatedAt: new Date().toISOString()
         }, { merge: true });
-        setCloudSyncStatus('saved');
       } catch (err) {
         console.warn("Erro ao sincronizar Saldo Limite com o Firestore:", err);
-        setCloudSyncStatus('error');
       }
     }, 400);
 
@@ -294,7 +288,7 @@ export default function LimitBalancePage() {
     setIsPullingDonations(true);
     let countFound = 0;
     const newDonations: Record<string, string> = { ...donations };
-    const newDetails: Record<string, { box: number; donate: number; total: number }> = {
+    const newDetails: Record<string, { box: number; donate: number; transfers?: number; total: number }> = {
       ...donationDetails,
     };
 
@@ -302,6 +296,7 @@ export default function LimitBalancePage() {
       for (const m of months) {
         let boxCongAmount = 0;
         let jwDonateAmount = 0;
+        let electronicTransfersAmount = 0;
 
         // 1. Donativos físicos para a congregação (Painel Geral / Caixa de Donativos)
         try {
@@ -338,13 +333,32 @@ export default function LimitBalancePage() {
           console.warn(`Erro ao buscar donate.jw.org de ${m.key}`, err);
         }
 
-        const totalMonthDonations = boxCongAmount + jwDonateAmount;
+        // 3. Transferências eletrônicas (soma mensal de PIX / transferência direta na conta)
+        try {
+          const transferDocRef = doc(firestore, "users", targetUserId, "electronicTransfers", m.key);
+          const tSnap = await getDoc(transferDocRef);
+          if (tSnap.exists()) {
+            const tData = tSnap.data();
+            const val = typeof tData.monthlyAmount === "number" ? tData.monthlyAmount : 0;
+            electronicTransfersAmount += val;
+          }
+        } catch (err) {
+          console.warn(`Erro ao buscar transferências eletrônicas de ${m.key}`, err);
+        }
 
-        if (totalMonthDonations > 0 || boxCongAmount > 0 || jwDonateAmount > 0) {
+        const totalMonthDonations = boxCongAmount + jwDonateAmount + electronicTransfersAmount;
+
+        if (
+          totalMonthDonations > 0 ||
+          boxCongAmount > 0 ||
+          jwDonateAmount > 0 ||
+          electronicTransfersAmount > 0
+        ) {
           newDonations[m.key] = handleBankInputFormat(totalMonthDonations);
           newDetails[m.key] = {
             box: boxCongAmount,
             donate: jwDonateAmount,
+            transfers: electronicTransfersAmount,
             total: totalMonthDonations,
           };
           countFound++;
@@ -355,7 +369,7 @@ export default function LimitBalancePage() {
       setDonationDetails(newDetails);
       toast({
         title: "Donativos importados com sucesso!",
-        description: `${countFound} mês(es) foram preenchidos com o detalhamento (Caixa de Donativos + donate.jw.org).`,
+        description: `${countFound} mês(es) preenchidos (Caixa + donate.jw.org + Transferências Eletrônicas).`,
       });
     } catch (error) {
       console.error("Erro ao puxar donativos:", error);
@@ -478,27 +492,9 @@ export default function LimitBalancePage() {
                   <Scale className="text-primary h-5 w-5" />
                   Cálculo do Saldo Limite
                 </h1>
-                {cloudSyncStatus === 'saving' && (
-                  <span className="flex items-center gap-1 text-[11px] font-medium text-amber-600 bg-amber-50 border border-amber-200/60 px-2 py-0.5 rounded-full animate-pulse">
-                    <Loader2 className="h-3 w-3 animate-spin text-amber-600" />
-                    <span className="hidden sm:inline">Gravando no Firebase...</span>
-                  </span>
-                )}
-                {cloudSyncStatus === 'saved' && (
-                  <span className="flex items-center gap-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-full">
-                    <Cloud className="h-3 w-3 text-emerald-600" />
-                    <span className="hidden sm:inline">Salvo no Firebase</span>
-                  </span>
-                )}
-                {cloudSyncStatus === 'error' && (
-                  <span className="flex items-center gap-1 text-[11px] font-medium text-rose-700 bg-rose-50 border border-rose-200/60 px-2 py-0.5 rounded-full">
-                    <CloudOff className="h-3 w-3 text-rose-600" />
-                    <span className="hidden sm:inline">Erro ao sincronizar</span>
-                  </span>
-                )}
               </div>
               <p className="text-xs text-muted-foreground hidden sm:block">
-                Conforme as instruções oficiais S-27b (parágrafos 8 a 10) • Sincronização em nuvem ativa
+                Conforme as instruções S-27b (parágrafos 8 a 10)
               </p>
             </div>
           </div>
@@ -529,31 +525,32 @@ export default function LimitBalancePage() {
           onValueChange={setActiveTab}
           className="space-y-6 print:hidden"
         >
-          <TabsList className="grid w-full grid-cols-4 h-12 p-1 bg-slate-100 rounded-lg">
+          <TabsList className="grid grid-cols-2 sm:grid-cols-4 w-full h-auto p-1.5 bg-slate-100 rounded-xl gap-1.5">
             <TabsTrigger
               value="passo1"
-              className="text-xs sm:text-sm font-medium data-[state=active]:bg-white data-[state=active]:text-primary data-[state=active]:shadow-sm"
+              className="w-full px-2 py-2.5 text-xs sm:text-sm font-medium rounded-lg data-[state=active]:bg-white data-[state=active]:text-primary data-[state=active]:shadow-sm"
             >
               1. Despesas (A)
             </TabsTrigger>
             <TabsTrigger
               value="passo2"
-              className="text-xs sm:text-sm font-medium data-[state=active]:bg-white data-[state=active]:text-primary data-[state=active]:shadow-sm"
+              className="w-full px-2 py-2.5 text-xs sm:text-sm font-medium rounded-lg data-[state=active]:bg-white data-[state=active]:text-primary data-[state=active]:shadow-sm"
             >
               2. Ajustes (B)
             </TabsTrigger>
             <TabsTrigger
               value="passo3"
-              className="text-xs sm:text-sm font-medium data-[state=active]:bg-white data-[state=active]:text-primary data-[state=active]:shadow-sm"
+              className="w-full px-2 py-2.5 text-xs sm:text-sm font-medium rounded-lg data-[state=active]:bg-white data-[state=active]:text-primary data-[state=active]:shadow-sm"
             >
               3. Média e Faixa (C)
             </TabsTrigger>
             <TabsTrigger
               value="passo4"
-              className="text-xs sm:text-sm font-medium data-[state=active]:bg-white data-[state=active]:text-primary data-[state=active]:shadow-sm flex items-center justify-center gap-1"
+              className="w-full px-2 py-2.5 text-xs sm:text-sm font-medium rounded-lg data-[state=active]:bg-white data-[state=active]:text-primary data-[state=active]:shadow-sm flex items-center justify-center gap-1"
             >
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 hidden sm:inline" />
-              4. Formulário Oficial
+              <CheckCircle2 className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-600 shrink-0" />
+              <span className="sm:hidden">4. Formulário</span>
+              <span className="hidden sm:inline">4. Formulário de Registro</span>
             </TabsTrigger>
           </TabsList>
 
@@ -612,15 +609,15 @@ export default function LimitBalancePage() {
                       Mostrando automaticamente os últimos 12 meses reais até o mês atual ({months[11]?.label}), totalizando 12 meses.
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
 
                     <Button
                       variant="outline"
                       size="sm"
                       onClick={handlePullDonationsAutomatically}
                       disabled={isPullingDonations}
-                      className="border-indigo-300 text-indigo-700 hover:bg-indigo-50 shadow-sm gap-1.5"
-                      title="Puxar automaticamente os donativos da congregação do Painel Geral + donate.jw.org para cada um dos 12 meses"
+                      className="w-full sm:w-auto border-indigo-300 text-indigo-700 hover:bg-indigo-50 shadow-sm gap-1.5"
+                      title="Puxar automaticamente os donativos da congregação do Painel Geral + donate.jw.org + Transferências Eletrônicas para cada um dos 12 meses"
                     >
                       {isPullingDonations ? (
                         <>
@@ -680,7 +677,7 @@ export default function LimitBalancePage() {
                           )}
                         </div>
 
-                        {/* Detalhamento: caixa de donativos + donate = total */}
+                        {/* Detalhamento: caixa de donativos + donate + transf. eletrônicas = total */}
                         {donationDetails[m.key] && (
                           <div className="p-1.5 bg-indigo-50/70 border border-indigo-200/80 rounded text-[10px] text-indigo-900 leading-tight">
                             <span className="text-slate-500 font-medium">Caixa:</span>{" "}
@@ -691,6 +688,11 @@ export default function LimitBalancePage() {
                             <span className="text-slate-500 font-medium">Donate:</span>{" "}
                             <span className="font-semibold text-slate-700">
                               {formatCurrency(donationDetails[m.key].donate)}
+                            </span>
+                            {" + "}
+                            <span className="text-slate-500 font-medium">Transf.:</span>{" "}
+                            <span className="font-semibold text-teal-800">
+                              {formatCurrency(donationDetails[m.key].transfers ?? 0)}
                             </span>
                             {" = "}
                             <span className="font-bold text-indigo-950">
@@ -705,15 +707,30 @@ export default function LimitBalancePage() {
                             inputMode="numeric"
                             value={donations[m.key] ? (donations[m.key].includes(",") ? donations[m.key] : handleBankInputFormat(donations[m.key])) : ""}
                             onChange={(e) => {
+                              if (donationDetails[m.key]) return;
                               const val = handleBankInputFormat(e.target.value);
                               setDonations((prev) => ({
                                 ...prev,
                                 [m.key]: val,
                               }));
                             }}
+                            disabled={Boolean(donationDetails[m.key])}
+                            readOnly={Boolean(donationDetails[m.key])}
+                            title={
+                              donationDetails[m.key]
+                                ? "Valor puxado automaticamente (bloqueado para edição manual)"
+                                : undefined
+                            }
                             placeholder="0,00"
-                            className="h-8 text-xs text-slate-800 font-medium"
+                            className={
+                              donationDetails[m.key]
+                                ? "h-8 text-xs font-medium pr-7 bg-slate-100 text-slate-700 border-slate-200 cursor-not-allowed disabled:opacity-100"
+                                : "h-8 text-xs text-slate-800 font-medium"
+                            }
                           />
+                          {donationDetails[m.key] && (
+                            <Lock className="h-3.5 w-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          )}
                         </div>
                       </div>
                     </div>
@@ -721,7 +738,7 @@ export default function LimitBalancePage() {
                 </div>
 
                 {/* Resumo da Soma Bruta */}
-                <div className="p-4 bg-slate-100 rounded-lg flex flex-col sm:flex-row items-center justify-between gap-4 border border-slate-200">
+                <div className="p-4 bg-slate-100 rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border border-slate-200">
                   <div>
                     <span className="text-xs uppercase tracking-wider text-slate-500 font-bold">
                       Soma Bruta das Despesas dos 12 meses
@@ -731,7 +748,7 @@ export default function LimitBalancePage() {
                     </p>
                   </div>
                   {totalDonationsRaw > 0 && (
-                    <div className="text-right">
+                    <div className="text-left sm:text-right">
                       <span className="text-xs text-slate-500 font-medium">
                         Total donativos: {formatCurrency(totalDonationsRaw)} | Média mensal:
                       </span>
@@ -812,7 +829,7 @@ export default function LimitBalancePage() {
                 </div>
 
                 {/* Subtotal Valor A */}
-                <div className="p-4 bg-sky-50 border border-sky-200 rounded-lg flex items-center justify-between">
+                <div className="p-4 bg-sky-50 border border-sky-200 rounded-lg flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
                   <div>
                     <span className="text-xs font-bold text-sky-800 uppercase tracking-wide">
                       Resultado do Valor A (Despesas Regulares Líquidas)
@@ -829,7 +846,7 @@ export default function LimitBalancePage() {
                 <div className="flex justify-end pt-2">
                   <Button
                     onClick={() => setActiveTab("passo2")}
-                    className="gap-2 shadow-sm"
+                    className="w-full sm:w-auto gap-2 shadow-sm"
                   >
                     Avançar para Passo 2 (Ajustes) <ChevronRight size={16} />
                   </Button>
@@ -992,16 +1009,17 @@ export default function LimitBalancePage() {
                   </div>
                 </div>
 
-                <div className="flex justify-between pt-2">
+                <div className="flex flex-col-reverse sm:flex-row justify-between gap-2 pt-2">
                   <Button
                     variant="outline"
                     onClick={() => setActiveTab("passo1")}
+                    className="w-full sm:w-auto"
                   >
                     Voltar para Passo 1
                   </Button>
                   <Button
                     onClick={() => setActiveTab("passo3")}
-                    className="gap-2 shadow-sm"
+                    className="w-full sm:w-auto gap-2 shadow-sm"
                   >
                     Avançar para Passo 3 (Média e Faixa) <ChevronRight size={16} />
                   </Button>
@@ -1021,7 +1039,7 @@ export default function LimitBalancePage() {
               </CardHeader>
               <CardContent className="text-sm text-indigo-900 leading-relaxed space-y-2">
                 <p>
-                  <strong>Fórmula oficial:</strong> Valor C = (Valor A + Valor B) ÷ 12.
+                  <strong>Fórmula:</strong> Valor C = (Valor A + Valor B) ÷ 12.
                 </p>
                 <p>
                   O corpo de anciãos deve escolher um valor entre{" "}
@@ -1110,16 +1128,17 @@ export default function LimitBalancePage() {
                   </div>
                 </div>
 
-                <div className="flex justify-between items-center pt-2">
+                <div className="flex flex-col-reverse sm:flex-row justify-between items-stretch sm:items-center gap-2 pt-2">
                   <Button
                     variant="outline"
                     onClick={() => setActiveTab("passo2")}
+                    className="w-full sm:w-auto"
                   >
                     Voltar para Passo 2
                   </Button>
                   <Button
                     onClick={() => setActiveTab("passo4")}
-                    className="gap-2 bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm"
+                    className="w-full sm:w-auto gap-2 bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm"
                   >
                     Ir para o Formulário de Registro e Aprovação{" "}
                     <ChevronRight size={16} />
@@ -1129,23 +1148,23 @@ export default function LimitBalancePage() {
             </Card>
           </TabsContent>
 
-          {/* ===================== PASSO 4: FORMULÁRIO OFICIAL ===================== */}
+          {/* ===================== PASSO 4: FORMULÁRIO DE REGISTRO ===================== */}
           <TabsContent value="passo4" className="space-y-6">
             <Card className="border-slate-300 shadow-md">
               <CardHeader className="border-b bg-slate-50/80 pb-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <CardTitle className="text-lg font-bold text-slate-900">
                       Registro de Aprovação Permanente do Saldo Limite
                     </CardTitle>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Documento oficial a ser assinado pela Comissão de Serviço e mantido na pasta de aprovações permanentes (S-27b parágrafo 8)
+                      Documento a ser assinado pela Comissão de Serviço e mantido na pasta de aprovações permanentes (S-27b parágrafo 8)
                     </p>
                   </div>
                   <Button
                     onClick={handleGeneratePdf}
                     size="sm"
-                    className="gap-1.5 shadow-sm bg-primary hover:bg-primary/90 text-white font-medium"
+                    className="w-full sm:w-auto gap-1.5 shadow-sm bg-primary hover:bg-primary/90 text-white font-medium shrink-0"
                   >
                     <FileDown size={16} /> Gerar PDF do Formulário
                   </Button>
@@ -1241,9 +1260,9 @@ export default function LimitBalancePage() {
         </Tabs>
 
         {/* ===================== FICHA DE IMPRESSÃO / FORMULÁRIO COMPLETO ===================== */}
-        <div className="mt-8 p-6 bg-white border border-slate-200 rounded-lg shadow-sm print:m-0 print:border-none print:shadow-none print:p-0">
+        <div className="mt-8 p-4 sm:p-6 bg-white border border-slate-200 rounded-lg shadow-sm print:m-0 print:border-none print:shadow-none print:p-0">
           <div className="border-b pb-4 mb-4 text-center">
-            <h2 className="text-xl font-bold uppercase tracking-wider text-slate-900">
+            <h2 className="text-lg sm:text-xl font-bold uppercase tracking-wider text-slate-900">
               Cálculo e Registro do Saldo Limite da Congregação
             </h2>
             <p className="text-xs text-slate-600">
@@ -1281,7 +1300,47 @@ export default function LimitBalancePage() {
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 mb-2">
               1. Memória de Cálculo — Despesas dos Últimos 12 Meses (S-30)
             </h3>
-            <div className="overflow-x-auto">
+
+            {/* Cards no celular (não impresso) */}
+            <div className="space-y-2 md:hidden print:hidden">
+              {months.map((m) => (
+                <div key={m.key} className="p-2.5 border rounded-lg bg-slate-50/70 text-xs space-y-1.5">
+                  <div className="flex items-center justify-between font-bold text-slate-900 border-b border-slate-200 pb-1">
+                    <span className="capitalize">{m.label}</span>
+                    <span>
+                      Desp.: {expenses[m.key] ? formatCurrency(parseCurrencyToNumber(expenses[m.key])) : "R$ 0,00"}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-700 flex flex-wrap justify-between gap-1">
+                    <span className="text-slate-500 font-medium">Donativos:</span>
+                    {donationDetails[m.key] ? (
+                      <span className="text-right leading-tight">
+                        Caixa: {formatCurrency(donationDetails[m.key].box)} + Donate:{" "}
+                        {formatCurrency(donationDetails[m.key].donate)} + Transf.:{" "}
+                        {formatCurrency(donationDetails[m.key].transfers ?? 0)} ={" "}
+                        <strong className="text-slate-900">
+                          {formatCurrency(donationDetails[m.key].total)}
+                        </strong>
+                      </span>
+                    ) : (
+                      <span className="font-semibold">
+                        {donations[m.key] ? formatCurrency(parseCurrencyToNumber(donations[m.key])) : "—"}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))}
+              <div className="p-3 border rounded-lg bg-slate-100 text-xs font-bold flex items-center justify-between">
+                <span>Total 12 Meses</span>
+                <div className="text-right">
+                  <div>Desp.: {formatCurrency(totalExpensesRaw)}</div>
+                  <div className="text-slate-700 font-semibold">Donat.: {formatCurrency(totalDonationsRaw)}</div>
+                </div>
+              </div>
+            </div>
+
+            {/* Tabela no desktop e impressão */}
+            <div className="hidden md:block print:block overflow-x-auto">
               <table className="w-full text-xs border border-collapse text-left">
                 <thead>
                   <tr className="bg-slate-100 border-b">
@@ -1303,6 +1362,8 @@ export default function LimitBalancePage() {
                             <span className="text-slate-500">Caixa: {formatCurrency(donationDetails[m.key].box)}</span>
                             {" + "}
                             <span className="text-slate-500">Donate: {formatCurrency(donationDetails[m.key].donate)}</span>
+                            {" + "}
+                            <span className="text-slate-500">Transf.: {formatCurrency(donationDetails[m.key].transfers ?? 0)}</span>
                             {" = "}
                             <span className="font-bold text-slate-900">{formatCurrency(donationDetails[m.key].total)}</span>
                           </div>
@@ -1411,7 +1472,7 @@ export default function LimitBalancePage() {
 
           {/* Campo de Assinaturas para Arquivo Permanente */}
           <div className="mt-12 pt-6 border-t">
-            <div className="grid grid-cols-3 gap-8 text-center text-xs mb-8">
+            <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-6 sm:gap-8 text-center text-xs mb-8">
               <div className="border-t border-slate-400 pt-2">
                 <p className="font-semibold text-slate-800">Coordenador do Corpo de Anciãos</p>
                 <p className="text-[10px] text-slate-500">Comissão de Serviço</p>

@@ -72,7 +72,7 @@ const steps: TourStep[] = [
   {
     badgeText: "Passo 5 • Relatórios",
     title: "Relatórios e Fechamento em PDF",
-    description: "Acompanhe os cartões de resumo em tempo real e utilize os botões 'Baixar relatório' ou 'Abrir relatório' para gerar a folha oficial de conferência mensal e conferir o fechamento com tranquilidade.",
+    description: "Acompanhe os cartões de resumo em tempo real e utilize os botões 'Baixar relatório' ou 'Abrir relatório' para gerar a folha de conferência mensal e conferir o fechamento com tranquilidade.",
     icon: <FileText className="h-8 w-8 text-primary" />,
     targetId: "summary-cards-container",
   },

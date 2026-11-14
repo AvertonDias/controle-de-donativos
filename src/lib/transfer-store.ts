@@ -211,6 +211,23 @@ export async function transferCongregationData(
       onProgress?.(`Transferindo registros (${totalEntries} transferidos)...`, currentPct);
     }
 
+    // 3b. Copiar transferências eletrônicas mensais (YYYY-MM)
+    try {
+      const fromTransfersCol = collection(firestore, "users", fromSecretaryId, "electronicTransfers");
+      const tSnapshot = await getDocs(fromTransfersCol);
+      if (!tSnapshot.empty) {
+        const copyTransferPromises = tSnapshot.docs.map(async (docSnap) => {
+          const transferData = docSnap.data();
+          const toDocRef = doc(firestore, "users", toUserId, "electronicTransfers", docSnap.id);
+          await setDoc(toDocRef, transferData, { merge: true });
+          totalEntries++;
+        });
+        await Promise.all(copyTransferPromises);
+      }
+    } catch (subError) {
+      console.warn("Aviso ao copiar transferências eletrônicas mensais:", subError);
+    }
+
     onProgress?.("Finalizando transferência...", 90);
 
     // 4. Se o antigo secretário for continuar como ajudante, vincula o membership dele

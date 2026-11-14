@@ -89,7 +89,7 @@ export function InstallPwaPrompt() {
         <DialogHeader className="sr-only">
           <DialogTitle>Instalar Controle de Donativos</DialogTitle>
           <DialogDescription>
-            Obtenha a melhor experiência instalando o aplicativo oficial diretamente no seu dispositivo.
+            Obtenha a melhor experiência instalando o aplicativo diretamente no seu dispositivo.
           </DialogDescription>
         </DialogHeader>
         

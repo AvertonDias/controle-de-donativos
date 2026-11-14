@@ -14,7 +14,8 @@ import {
   AlertTriangle,
   User as UserIcon,
   Globe,
-  Calculator
+  Calculator,
+  Landmark
 } from "lucide-react";
 import {
   Sidebar,
@@ -141,6 +142,11 @@ export function AppSidebar() {
       icon: Globe,
     },
     {
+      title: "Transferências Eletrônicas",
+      url: "/electronic-transfers",
+      icon: Landmark,
+    },
+    {
       title: "Resumo Anual",
       url: "/annual",
       icon: TrendingUp,
@@ -179,8 +185,8 @@ export function AppSidebar() {
                           : "hover:bg-primary/5 text-muted-foreground hover:text-primary"}
                       `}
                     >
-                      <item.icon className={`h-5 w-5 ${pathname === item.url ? "text-white" : ""}`} />
-                      <span className="text-base">{item.title}</span>
+                      <item.icon className={`h-5 w-5 shrink-0 ${pathname === item.url ? "text-white" : ""}`} />
+                      <span className="text-base leading-tight text-left">{item.title}</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 ))}

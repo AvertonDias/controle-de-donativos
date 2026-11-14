@@ -88,7 +88,7 @@ export async function sendTeamEntryConfirmedNotification(
 
   if (fromRole === 'secretary') {
     title = '✅ Recibo Aprovado pelo Secretário';
-    message = `${fromName || 'O Secretário'} conferiu e oficializou o recibo do dia ${formattedDate} no livro caixa.`;
+    message = `${fromName || 'O Secretário'} conferiu e confirmou o recibo do dia ${formattedDate} no livro caixa.`;
   } else {
     title = '✅ Valor Confirmado pelo Servo';
     message = `${fromName || 'O Servo de Contas'} atestou que o valor do recibo do dia ${formattedDate} está correto.`;

@@ -308,62 +308,130 @@ export default function JwDonatePage() {
                 Carregando histórico do ano {currentYear}...
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow className="bg-muted/40">
-                      <TableHead className="font-bold text-xs uppercase tracking-wider">Mês</TableHead>
-                      <TableHead className="font-bold text-xs uppercase tracking-wider">Saldo Anterior</TableHead>
-                      <TableHead className="font-bold text-xs uppercase tracking-wider">Entrada (+)</TableHead>
-                      <TableHead className="font-bold text-xs uppercase tracking-wider">Saída / Retirada (-)</TableHead>
-                      <TableHead className="font-bold text-xs uppercase tracking-wider text-right">Saldo Total JW</TableHead>
-                      <TableHead className="font-bold text-xs uppercase tracking-wider text-center">Ações</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {annualRows.map((row) => {
-                      const isSelected = row.dateObj.getMonth() === selectedMonth.getMonth() && row.dateObj.getFullYear() === selectedMonth.getFullYear();
-                      const monthLabel = format(row.dateObj, "MMMM", { locale: ptBR });
+              <>
+                {/* Visualização em Cards (Mobile) */}
+                <div className="p-3 space-y-2.5 md:hidden">
+                  {annualRows.map((row) => {
+                    const isSelected =
+                      row.dateObj.getMonth() === selectedMonth.getMonth() &&
+                      row.dateObj.getFullYear() === selectedMonth.getFullYear();
+                    const monthLabel = format(row.dateObj, "MMMM", { locale: ptBR });
 
-                      return (
-                        <TableRow 
-                          key={row.monthStr}
-                          className={`hover:bg-primary/5 transition-colors ${isSelected ? 'bg-primary/10 font-medium' : ''}`}
-                        >
-                          <TableCell className="font-bold text-sm capitalize flex items-center gap-2">
-                            <span>{monthLabel}</span>
+                    return (
+                      <div
+                        key={row.monthStr}
+                        className={`p-3 rounded-xl border space-y-2 ${
+                          isSelected ? "bg-primary/5 border-primary/30" : "bg-white border-border/70"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between border-b pb-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-bold text-sm capitalize text-foreground">
+                              {monthLabel}
+                            </span>
                             {row.hasRecord && row.monthlyAmount > 0 && (
                               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
                             )}
-                          </TableCell>
-                          <TableCell className="text-sm">
-                            {formatCurrency(row.previousBalance)}
-                          </TableCell>
-                          <TableCell className="text-sm font-semibold text-emerald-700">
-                            + {formatCurrency(row.monthlyAmount)}
-                          </TableCell>
-                          <TableCell className="text-sm font-semibold text-rose-700">
-                            {row.withdrawalAmount > 0 ? `- ${formatCurrency(row.withdrawalAmount)}` : 'R$ 0,00'}
-                          </TableCell>
-                          <TableCell className="text-sm font-bold text-right text-primary">
+                          </div>
+                          <span className="text-sm font-bold text-primary">
                             {formatCurrency(row.totalBalance)}
-                          </TableCell>
-                          <TableCell className="text-center">
-                            <Button
-                              variant={isSelected ? "default" : "outline"}
-                              size="sm"
-                              onClick={() => setSelectedMonth(row.dateObj)}
-                              className="h-8 px-3 text-xs font-semibold rounded-lg"
-                            >
-                              {isSelected ? "Selecionado" : "Gerenciar Mês"}
-                            </Button>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })}
-                  </TableBody>
-                </Table>
-              </div>
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 text-[11px]">
+                          <div>
+                            <span className="text-muted-foreground block">Anterior</span>
+                            <span className="font-medium text-foreground">
+                              {formatCurrency(row.previousBalance)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-emerald-700 block">Entrada (+)</span>
+                            <span className="font-semibold text-emerald-700">
+                              + {formatCurrency(row.monthlyAmount)}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-rose-700 block">Saída (-)</span>
+                            <span className="font-semibold text-rose-700">
+                              {row.withdrawalAmount > 0
+                                ? `- ${formatCurrency(row.withdrawalAmount)}`
+                                : "R$ 0,00"}
+                            </span>
+                          </div>
+                        </div>
+
+                        <Button
+                          variant={isSelected ? "default" : "outline"}
+                          size="sm"
+                          onClick={() => setSelectedMonth(row.dateObj)}
+                          className="w-full h-8 text-xs font-semibold rounded-lg"
+                        >
+                          {isSelected ? "Selecionado" : "Gerenciar Mês"}
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Visualização em Tabela (Desktop) */}
+                <div className="hidden md:block overflow-x-auto">
+                  <Table>
+                    <TableHeader>
+                      <TableRow className="bg-muted/40">
+                        <TableHead className="font-bold text-xs uppercase tracking-wider">Mês</TableHead>
+                        <TableHead className="font-bold text-xs uppercase tracking-wider">Saldo Anterior</TableHead>
+                        <TableHead className="font-bold text-xs uppercase tracking-wider">Entrada (+)</TableHead>
+                        <TableHead className="font-bold text-xs uppercase tracking-wider">Saída / Retirada (-)</TableHead>
+                        <TableHead className="font-bold text-xs uppercase tracking-wider text-right">Saldo Total JW</TableHead>
+                        <TableHead className="font-bold text-xs uppercase tracking-wider text-center">Ações</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {annualRows.map((row) => {
+                        const isSelected = row.dateObj.getMonth() === selectedMonth.getMonth() && row.dateObj.getFullYear() === selectedMonth.getFullYear();
+                        const monthLabel = format(row.dateObj, "MMMM", { locale: ptBR });
+
+                        return (
+                          <TableRow 
+                            key={row.monthStr}
+                            className={`hover:bg-primary/5 transition-colors ${isSelected ? 'bg-primary/10 font-medium' : ''}`}
+                          >
+                            <TableCell className="font-bold text-sm capitalize flex items-center gap-2">
+                              <span>{monthLabel}</span>
+                              {row.hasRecord && row.monthlyAmount > 0 && (
+                                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                              )}
+                            </TableCell>
+                            <TableCell className="text-sm">
+                              {formatCurrency(row.previousBalance)}
+                            </TableCell>
+                            <TableCell className="text-sm font-semibold text-emerald-700">
+                              + {formatCurrency(row.monthlyAmount)}
+                            </TableCell>
+                            <TableCell className="text-sm font-semibold text-rose-700">
+                              {row.withdrawalAmount > 0 ? `- ${formatCurrency(row.withdrawalAmount)}` : 'R$ 0,00'}
+                            </TableCell>
+                            <TableCell className="text-sm font-bold text-right text-primary">
+                              {formatCurrency(row.totalBalance)}
+                            </TableCell>
+                            <TableCell className="text-center">
+                              <Button
+                                variant={isSelected ? "default" : "outline"}
+                                size="sm"
+                                onClick={() => setSelectedMonth(row.dateObj)}
+                                className="h-8 px-3 text-xs font-semibold rounded-lg"
+                              >
+                                {isSelected ? "Selecionado" : "Gerenciar Mês"}
+                              </Button>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })}
+                    </TableBody>
+                  </Table>
+                </div>
+              </>
             )}
           </CardContent>
         </Card>

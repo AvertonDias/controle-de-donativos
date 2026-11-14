@@ -8,6 +8,7 @@ import { ptBR } from 'date-fns/locale';
 import { LedgerEntry } from './ledger-store';
 import { UserSettings } from './settings-store';
 import { JwDonateData } from './jw-donate-store';
+import { ElectronicTransferMonthData } from './electronic-transfers-store';
 
 function buildMonthlyReportPdf(
   entries: LedgerEntry[], 
@@ -438,6 +439,132 @@ export function generateAndDownloadJwDonateReport(
   doc.save(fileName);
 }
 
+export function buildElectronicTransfersReportPdf(
+  transferData: ElectronicTransferMonthData,
+  selectedMonth: Date,
+  settings: UserSettings
+): jsPDF {
+  const doc = new jsPDF();
+  const monthName = format(selectedMonth, "MMMM 'de' yyyy", { locale: ptBR });
+  const primaryColor = [13, 148, 136]; // Teal/Emerald theme for electronic transfers
+
+  doc.setFontSize(20);
+  doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+  doc.text('Demonstrativo de Transferências Eletrônicas', 14, 20);
+
+  doc.setFontSize(13);
+  doc.setTextColor(100, 100, 100);
+  const formattedCong = settings.congregationName
+    ? (settings.congregationName.toLowerCase().startsWith('congregação')
+        ? settings.congregationName
+        : `Congregação ${settings.congregationName}`)
+    : '';
+  const capitalizedMonth = monthName.charAt(0).toUpperCase() + monthName.slice(1);
+  const titleSub = formattedCong
+    ? `PIX e Transferências Bancárias • ${capitalizedMonth} • ${formattedCong}`
+    : `PIX e Transferências Bancárias • ${capitalizedMonth}`;
+  doc.text(titleSub, 14, 29);
+
+  doc.setFontSize(10);
+  doc.text(`Secretário: ${settings.secretaryName || "____________________"}`, 14, 37);
+  doc.text(`Servo de Contas: ${settings.accountsServantName || "____________________"}`, 14, 43);
+  doc.text(`Gerado em: ${format(new Date(), "dd/MM/yyyy 'às' HH:mm")}`, 14, 49);
+
+  doc.text('__________________________', 35, 75);
+  doc.text('Assinatura Secretário', 60, 80, { align: 'center' } as any);
+  doc.text('__________________________', 120, 75);
+  doc.text('Assinatura Servo de Contas', 145, 80, { align: 'center' } as any);
+
+  const monthlyAmount = transferData.monthlyAmount || 0;
+
+  const tableData = [
+    [
+      'Soma Total das Transferências Eletrônicas no Mês (PIX / Transferência Bancária)',
+      `R$ ${monthlyAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+    ],
+  ];
+
+  (doc as any).autoTable({
+    startY: 95,
+    head: [['Descrição / Categoria', 'Valor (R$)']],
+    body: tableData,
+    headStyles: {
+      fillColor: primaryColor,
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+    },
+    alternateRowStyles: {
+      fillColor: [240, 253, 250],
+    },
+    columnStyles: {
+      0: { cellWidth: 132, fontStyle: 'bold' },
+      1: { cellWidth: 'auto', halign: 'right', fontStyle: 'bold' },
+    },
+    theme: 'grid',
+  });
+
+  let notesY = (doc as any).lastAutoTable?.finalY || 125;
+
+  if (transferData.notes && transferData.notes.trim()) {
+    notesY += 12;
+    doc.setFontSize(10);
+    doc.setTextColor(50, 50, 50);
+    doc.setFont('helvetica', 'bold');
+    doc.text('Observações / Conferência do Extrato:', 14, notesY);
+    doc.setFont('helvetica', 'normal');
+    const splitNotes = doc.splitTextToSize(transferData.notes.trim(), 180);
+    doc.text(splitNotes, 14, notesY + 6);
+  }
+
+  const pageCount = (doc as any).internal.getNumberOfPages();
+  for (let i = 1; i <= pageCount; i++) {
+    doc.setPage(i);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(150, 150, 150);
+    doc.text(
+      `Página ${i} de ${pageCount} - Relatório Transferências Eletrônicas`,
+      14,
+      doc.internal.pageSize.height - 10
+    );
+  }
+
+  return doc;
+}
+
+export function generateAndOpenElectronicTransfersReport(
+  transferData: ElectronicTransferMonthData,
+  selectedMonth: Date,
+  settings: UserSettings
+) {
+  const doc = buildElectronicTransfersReportPdf(transferData, selectedMonth, settings);
+  const monthName = format(selectedMonth, "MMMM 'de' yyyy", { locale: ptBR });
+  const pdfOutput = doc.output('blob');
+  const fileName = `Relatorio-Transferencias-Eletronicas-${monthName.replace(/ /g, '-')}.pdf`;
+
+  try {
+    const pdfUrl = URL.createObjectURL(pdfOutput);
+    const newWindow = window.open(pdfUrl, '_blank');
+    if (!newWindow || newWindow.closed || typeof newWindow.closed === 'undefined') {
+      doc.save(fileName);
+    }
+  } catch (err) {
+    console.error('Erro ao abrir PDF, baixando como alternativa:', err);
+    doc.save(fileName);
+  }
+}
+
+export function generateAndDownloadElectronicTransfersReport(
+  transferData: ElectronicTransferMonthData,
+  selectedMonth: Date,
+  settings: UserSettings
+) {
+  const doc = buildElectronicTransfersReportPdf(transferData, selectedMonth, settings);
+  const monthName = format(selectedMonth, "MMMM 'de' yyyy", { locale: ptBR });
+  const fileName = `Relatorio-Transferencias-Eletronicas-${monthName.replace(/ /g, '-')}.pdf`;
+  doc.save(fileName);
+}
+
 export interface LimitBalancePdfData {
   referenceYear: string;
   approvalDate: string;
@@ -446,7 +573,7 @@ export interface LimitBalancePdfData {
   months: Array<{ key: string; label: string }>;
   expenses: Record<string, string>;
   donations: Record<string, string>;
-  donationDetails: Record<string, { box: number; donate: number; total: number }>;
+  donationDetails: Record<string, { box: number; donate: number; transfers?: number; total: number }>;
   deductions: { d1: string; d2: string; d3: string };
   adjustmentList: Array<{ id: string; description: string; amount: string; type: "+" | "-" }>;
   serviceCommitteeNotes: string;
@@ -580,7 +707,7 @@ export function generateAndDownloadLimitBalancePdf(data: LimitBalancePdfData) {
     const expVal = parseCurrencyToNumber(data.expenses[m.key]);
     const donDet = data.donationDetails[m.key];
     const donStr = donDet
-      ? `Caixa: ${formatCurrency(donDet.box)} + Donate: ${formatCurrency(donDet.donate)} = ${formatCurrency(donDet.total)}`
+      ? `Caixa: ${formatCurrency(donDet.box)} + Donate: ${formatCurrency(donDet.donate)}${typeof donDet.transfers === 'number' ? ` + Transf.: ${formatCurrency(donDet.transfers)}` : ''} = ${formatCurrency(donDet.total)}`
       : data.donations[m.key]
       ? formatCurrency(parseCurrencyToNumber(data.donations[m.key]))
       : "—";
@@ -596,7 +723,7 @@ export function generateAndDownloadLimitBalancePdf(data: LimitBalancePdfData) {
 
   (doc as any).autoTable({
     startY: startY + 20,
-    head: [["Mês/Ano", "Total Despesas S-30 (Bruto)", "Donativos Recebidos (Caixa + Donate)"]],
+    head: [["Mês/Ano", "Total das Despesas", "Donativos Recebidos (Caixa + Donate + Transf.)"]],
     body: tableRows,
     theme: "grid",
     headStyles: {
@@ -612,7 +739,7 @@ export function generateAndDownloadLimitBalancePdf(data: LimitBalancePdfData) {
     },
     columnStyles: {
       0: { cellWidth: 32, fontStyle: "bold" },
-      1: { cellWidth: 52, halign: "right" },
+      1: { cellWidth: 34, halign: "right" },
       2: { halign: "right" },
     },
     didParseCell: (cellData: any) => {
@@ -665,7 +792,7 @@ export function generateAndDownloadLimitBalancePdf(data: LimitBalancePdfData) {
   summaryBody.push(["TOTAL AJUSTADO (Valor A + Valor B):", formatCurrency(A + B)]);
   summaryBody.push(["VALOR C (Média Mensal Prevista = Total ÷ 12):", formatCurrency(C)]);
   summaryBody.push([
-    "FAIXA OFICIAL RECOMENDADA (2× C a 3× C):",
+    "FAIXA RECOMENDADA (2× C a 3× C):",
     `${formatCurrency(minLimit)} a ${formatCurrency(maxLimit)}`,
   ]);
 
@@ -688,10 +815,10 @@ export function generateAndDownloadLimitBalancePdf(data: LimitBalancePdfData) {
         text.startsWith("VALOR B") ||
         text.startsWith("TOTAL AJUSTADO") ||
         text.startsWith("VALOR C") ||
-        text.startsWith("FAIXA OFICIAL")
+        text.startsWith("FAIXA RECOMENDADA")
       ) {
         cellData.cell.styles.fontStyle = "bold";
-        if (text.startsWith("VALOR C") || text.startsWith("FAIXA OFICIAL")) {
+        if (text.startsWith("VALOR C") || text.startsWith("FAIXA RECOMENDADA")) {
           cellData.cell.styles.fillColor = [238, 242, 255];
         } else {
           cellData.cell.styles.fillColor = [248, 250, 252];

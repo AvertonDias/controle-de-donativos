@@ -71,7 +71,7 @@ export function WhatsNewModal({ userId }: WhatsNewModalProps) {
             </div>
           </div>
           <DialogDescription className="text-xs text-slate-500 leading-relaxed pt-1">
-            Separamos duas importantes novidades para facilitar o cumprimento das diretrizes oficiais e a organização das contas da congregação.
+            Separamos duas importantes novidades para facilitar o cumprimento das diretrizes e a organização das contas da congregação.
           </DialogDescription>
         </DialogHeader>
 
@@ -122,14 +122,14 @@ export function WhatsNewModal({ userId }: WhatsNewModalProps) {
                 </span>
               </div>
               <p className="text-slate-700">
-                Uma ferramenta completa desenvolvida estritamente de acordo com as instruções do <strong>documento oficial S-27b (parágrafos 8 a 10)</strong>:
+                Uma ferramenta completa desenvolvida estritamente de acordo com as instruções do <strong>documento S-27b (parágrafos 8 a 10)</strong>:
               </p>
               <div className="bg-white p-2.5 rounded-lg border border-emerald-200/70 space-y-1 text-slate-600">
                 <p>
                   <strong>O que é o Saldo Limite?</strong> É a reserva financeira necessária para cobrir as despesas mensais regulares, a cota de funcionamento do Salão do Reino e imprevistos, evitando que a congregação fique sem recursos.
                 </p>
                 <p>
-                  <strong>Como o app calcula?</strong> Soma os últimos 12 meses do S-30, aplica as 3 deduções oficiais (Valor A), inclui aumentos/reduções previstos (Valor B) e calcula a média mensal (Valor C), sugerindo a faixa oficial de <strong>2× a 3× o Valor C</strong> para aprovação anual dos anciãos.
+                  <strong>Como o app calcula?</strong> Soma os últimos 12 meses do S-30, aplica as 3 deduções previstas (Valor A), inclui aumentos/reduções previstos (Valor B) e calcula a média mensal (Valor C), sugerindo a faixa recomendada de <strong>2× a 3× o Valor C</strong> para aprovação anual dos anciãos.
                 </p>
               </div>
               <div className="pt-1">

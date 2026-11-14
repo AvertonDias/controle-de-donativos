@@ -534,7 +534,7 @@ export default function RegisterPage() {
 
             <div>
               <h4 className="font-bold text-slate-800 text-sm mb-1">10. Aviso Legal</h4>
-              <p>O Controle de Donativos é uma ferramenta independente. Este aplicativo não é oficial, não possui vínculo, não é afiliado e não é endossado por qualquer organização, entidade religiosa ou instituição.</p>
+              <p>O Controle de Donativos é uma ferramenta independente. Este aplicativo não possui vínculo, não é afiliado e não é endossado por qualquer organização, entidade religiosa ou instituição.</p>
             </div>
           </div>
 

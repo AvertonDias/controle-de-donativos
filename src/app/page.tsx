@@ -229,7 +229,7 @@ export default function Home() {
       title: "Recibo Confirmado!",
       description: isAnyHelper 
         ? "Você conferiu e confirmou o valor do recibo lançado pelo Secretário."
-        : "A contagem foi conferida e aprovada oficialmente no livro caixa.",
+        : "A contagem foi conferida e aprovada no livro caixa.",
     });
   };
 
@@ -471,7 +471,7 @@ export default function Home() {
                       : `Há ${pendingFromServant.length} lançamentos da reunião enviados pelo Servo de Contas aguardando sua conferência.`}
                   </p>
                   <p className="text-[11px] text-amber-700">
-                    Confira os valores na tabela abaixo e clique em "Confirmar" para oficializar no livro caixa.
+                    Confira os valores na tabela abaixo e clique em &quot;Confirmar&quot; para registrar no livro caixa.
                   </p>
                 </div>
               </div>

@@ -177,7 +177,7 @@ export function TermsModal({ userId }: TermsModalProps) {
               </div>
               <div>
                 <h4 className="font-bold text-slate-800 text-sm mb-1">19. Aviso Legal</h4>
-                <p>O Controle de Donativos é uma ferramenta independente desenvolvida pela Ton Aplicativos. O aplicativo foi criado para auxiliar na organização de registros internos. Salvo indicação expressa, este aplicativo não é oficial, não possui vínculo, não é afiliado e não é endossado por qualquer organização, entidade religiosa ou instituição.</p>
+                <p>O Controle de Donativos é uma ferramenta independente desenvolvida pela Ton Aplicativos. O aplicativo foi criado para auxiliar na organização de registros internos. Salvo indicação expressa, este aplicativo não possui vínculo, não é afiliado e não é endossado por qualquer organização, entidade religiosa ou instituição.</p>
               </div>
               <div>
                 <h4 className="font-bold text-slate-800 text-sm mb-1">20. Legislação aplicável</h4>
@@ -243,7 +243,7 @@ export function TermsModal({ userId }: TermsModalProps) {
 
               <div>
                 <h4 className="font-bold text-slate-800 text-sm mb-1">10. Aviso Legal</h4>
-                <p>O Controle de Donativos é uma ferramenta independente. Este aplicativo não é oficial, não possui vínculo, não é afiliado e não é endossado por qualquer organização, entidade religiosa ou instituição.</p>
+                <p>O Controle de Donativos é uma ferramenta independente. Este aplicativo não possui vínculo, não é afiliado e não é endossado por qualquer organização, entidade religiosa ou instituição.</p>
               </div>
             </div>
           )}

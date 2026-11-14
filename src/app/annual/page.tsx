@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Calendar,
   CreditCard,
+  Landmark,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -48,6 +49,7 @@ interface MonthlyTotal {
   worldwideWork: number;
   congregation: number;
   jwDonate: number;
+  electronicTransfers: number;
   total: number;
 }
 
@@ -133,12 +135,26 @@ export default function AnnualSummaryPage() {
             console.warn(`Erro ao buscar donate.jw.org de ${docId}`, err);
           }
 
+          // 3. Transferências Eletrônicas (soma mensal via PIX / Transferência direta em conta)
+          let electronicTransfers = 0;
+          try {
+            const transferDocRef = doc(firestore, "users", targetId, "electronicTransfers", docId);
+            const tSnap = await getDoc(transferDocRef);
+            if (tSnap.exists()) {
+              const tData = tSnap.data();
+              electronicTransfers = typeof tData.monthlyAmount === "number" ? tData.monthlyAmount : 0;
+            }
+          } catch (err) {
+            console.warn(`Erro ao buscar transferências eletrônicas de ${docId}`, err);
+          }
+
           monthsData.push({
             month: monthStr,
             worldwideWork: worldwide,
             congregation: congregation,
             jwDonate: jwAmount,
-            total: worldwide + congregation + jwAmount,
+            electronicTransfers,
+            total: worldwide + congregation + jwAmount + electronicTransfers,
           });
         }
         setData(monthsData);
@@ -158,9 +174,10 @@ export default function AnnualSummaryPage() {
         worldwideWork: acc.worldwideWork + curr.worldwideWork,
         congregation: acc.congregation + curr.congregation,
         jwDonate: acc.jwDonate + curr.jwDonate,
+        electronicTransfers: acc.electronicTransfers + curr.electronicTransfers,
         total: acc.total + curr.total,
       }),
-      { worldwideWork: 0, congregation: 0, jwDonate: 0, total: 0 }
+      { worldwideWork: 0, congregation: 0, jwDonate: 0, electronicTransfers: 0, total: 0 }
     );
   }, [data]);
 
@@ -264,12 +281,12 @@ export default function AnnualSummaryPage() {
           </div>
         </div>
 
-        {/* Cartões de Resumo Anual (4 colunas para incluir Donate) */}
-        <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+        {/* Cartões de Resumo Anual (5 colunas para incluir Donate e Transferências Eletrônicas) */}
+        <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
           <Card className="border-none shadow-sm bg-blue-50">
             <CardHeader className="pb-2">
               <CardTitle className="text-xs font-bold text-blue-600 uppercase tracking-widest flex items-center gap-1.5">
-                <Globe className="h-4 w-4" /> Obra Mundial (Caixa)
+                <Globe className="h-4 w-4 shrink-0" /> Obra Mundial (Caixa)
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -282,7 +299,7 @@ export default function AnnualSummaryPage() {
           <Card className="border-none shadow-sm bg-indigo-50">
             <CardHeader className="pb-2">
               <CardTitle className="text-xs font-bold text-indigo-600 uppercase tracking-widest flex items-center gap-1.5">
-                <Users className="h-4 w-4" /> Congregação (Caixa)
+                <Users className="h-4 w-4 shrink-0" /> Congregação (Caixa)
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -295,7 +312,7 @@ export default function AnnualSummaryPage() {
           <Card className="border-none shadow-sm bg-purple-50">
             <CardHeader className="pb-2">
               <CardTitle className="text-xs font-bold text-purple-600 uppercase tracking-widest flex items-center gap-1.5">
-                <CreditCard className="h-4 w-4" /> donate.jw.org
+                <CreditCard className="h-4 w-4 shrink-0" /> donate.jw.org
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -305,10 +322,23 @@ export default function AnnualSummaryPage() {
             </CardContent>
           </Card>
 
+          <Card className="border-none shadow-sm bg-teal-50">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-xs font-bold text-teal-700 uppercase tracking-widest flex items-center gap-1.5">
+                <Landmark className="h-4 w-4 shrink-0" /> Transf. Eletrônicas
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="text-xl font-bold font-headline text-teal-900">
+                {formatCurrency(annualTotals.electronicTransfers)}
+              </div>
+            </CardContent>
+          </Card>
+
           <Card className="border-none shadow-sm bg-primary/5 border-primary/10">
             <CardHeader className="pb-2">
               <CardTitle className="text-xs font-bold text-primary uppercase tracking-widest flex items-center gap-1.5">
-                <Wallet className="h-4 w-4" /> Total Consolidado
+                <Wallet className="h-4 w-4 shrink-0" /> Total Consolidado
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -326,11 +356,78 @@ export default function AnnualSummaryPage() {
               Detalhamento por Mês
             </CardTitle>
             <CardDescription>
-              Valores acumulados da Caixa de Donativos e do donate.jw.org em {year}
+              Valores acumulados da Caixa de Donativos, do donate.jw.org e de Transferências Eletrônicas em {year}
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="overflow-x-auto">
+            {/* Visualização em Cards (Mobile) */}
+            <div className="space-y-3 md:hidden">
+              {data.map((m) => (
+                <div
+                  key={m.month}
+                  className="p-3.5 rounded-xl border bg-card shadow-2xs space-y-2.5"
+                >
+                  <div className="flex items-center justify-between border-b pb-2">
+                    <span className="font-bold text-sm capitalize text-foreground">
+                      {format(
+                        new Date(year, parseInt(m.month) - 1, 1),
+                        "MMMM",
+                        { locale: ptBR }
+                      )}
+                    </span>
+                    <span className="text-sm font-bold text-primary">
+                      {formatCurrency(m.total)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <span className="text-[10px] uppercase text-muted-foreground block">
+                        Obra Mundial
+                      </span>
+                      <span className="font-semibold text-foreground">
+                        {formatCurrency(m.worldwideWork)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] uppercase text-muted-foreground block">
+                        Congregação
+                      </span>
+                      <span className="font-semibold text-foreground">
+                        {formatCurrency(m.congregation)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] uppercase text-purple-700 block">
+                        donate.jw.org
+                      </span>
+                      <span className="font-semibold text-purple-900">
+                        {m.jwDonate > 0 ? formatCurrency(m.jwDonate) : "—"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] uppercase text-teal-700 block">
+                        Transf. Eletrônicas
+                      </span>
+                      <span className="font-semibold text-teal-900">
+                        {m.electronicTransfers > 0
+                          ? formatCurrency(m.electronicTransfers)
+                          : "—"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              <div className="p-3.5 rounded-xl border-2 border-primary/20 bg-primary/5 flex items-center justify-between">
+                <span className="text-sm font-bold text-primary">Total Anual ({year})</span>
+                <span className="text-base font-extrabold text-primary">
+                  {formatCurrency(annualTotals.total)}
+                </span>
+              </div>
+            </div>
+
+            {/* Visualização em Tabela (Desktop) */}
+            <div className="hidden md:block overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -338,6 +435,7 @@ export default function AnnualSummaryPage() {
                     <TableHead className="font-bold whitespace-nowrap">Obra Mundial (Caixa)</TableHead>
                     <TableHead className="font-bold whitespace-nowrap">Congregação (Caixa)</TableHead>
                     <TableHead className="font-bold text-purple-700 whitespace-nowrap">donate.jw.org</TableHead>
+                    <TableHead className="font-bold text-teal-700 whitespace-nowrap">Transf. Eletrônicas</TableHead>
                     <TableHead className="text-right font-bold whitespace-nowrap">Total do Mês</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -356,6 +454,9 @@ export default function AnnualSummaryPage() {
                       <TableCell className="font-medium text-purple-900 whitespace-nowrap">
                         {m.jwDonate > 0 ? formatCurrency(m.jwDonate) : "—"}
                       </TableCell>
+                      <TableCell className="font-medium text-teal-900 whitespace-nowrap">
+                        {m.electronicTransfers > 0 ? formatCurrency(m.electronicTransfers) : "—"}
+                      </TableCell>
                       <TableCell className="text-right font-bold text-primary whitespace-nowrap">
                         {formatCurrency(m.total)}
                       </TableCell>
@@ -369,6 +470,9 @@ export default function AnnualSummaryPage() {
                     <TableCell className="whitespace-nowrap">{formatCurrency(annualTotals.congregation)}</TableCell>
                     <TableCell className="text-purple-900 whitespace-nowrap">
                       {formatCurrency(annualTotals.jwDonate)}
+                    </TableCell>
+                    <TableCell className="text-teal-900 whitespace-nowrap">
+                      {formatCurrency(annualTotals.electronicTransfers)}
                     </TableCell>
                     <TableCell className="text-right text-primary text-base whitespace-nowrap">
                       {formatCurrency(annualTotals.total)}

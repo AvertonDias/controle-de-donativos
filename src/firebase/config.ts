@@ -1,5 +1,5 @@
 /**
- * Configuração oficial do Firebase App.
+ * Configuração do Firebase App.
  * Estas credenciais conectam seu frontend aos serviços de nuvem do Firebase.
  */
 export const firebaseConfig = {
