@@ -4,6 +4,11 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useUser, useFirestore } from "@/firebase";
 import { useTeamMembership } from "@/lib/team-store";
+import { useUserSettings } from "@/lib/settings-store";
+import {
+  generateAndOpenAnnualSummaryReport,
+  generateAndDownloadAnnualSummaryReport,
+} from "@/lib/report-generator";
 import { collection, getDocs, doc, getDoc } from "firebase/firestore";
 import {
   Menu,
@@ -15,6 +20,8 @@ import {
   Calendar,
   CreditCard,
   Landmark,
+  FileDown,
+  Eye,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -57,6 +64,7 @@ export default function AnnualSummaryPage() {
   const router = useRouter();
   const { user, loading: userLoading } = useUser();
   const { effectiveUserId, loading: teamLoading } = useTeamMembership(user?.uid);
+  const { settings } = useUserSettings(effectiveUserId || user?.uid);
   const firestore = useFirestore();
   const [year, setYear] = React.useState(new Date().getFullYear());
   const [data, setData] = React.useState<MonthlyTotal[]>([]);
@@ -188,6 +196,24 @@ export default function AnnualSummaryPage() {
     }).format(value);
   };
 
+  const buildPdfRows = () =>
+    data.map((m) => ({
+      monthLabel: format(new Date(year, parseInt(m.month, 10) - 1, 1), "MMMM", { locale: ptBR }),
+      worldwideWork: m.worldwideWork,
+      congregation: m.congregation,
+      jwDonate: m.jwDonate,
+      electronicTransfers: m.electronicTransfers,
+      total: m.total,
+    }));
+
+  const handleOpenReport = () => {
+    generateAndOpenAnnualSummaryReport(buildPdfRows(), year, settings);
+  };
+
+  const handleDownloadReport = () => {
+    generateAndDownloadAnnualSummaryReport(buildPdfRows(), year, settings);
+  };
+
   if (userLoading || loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
@@ -223,8 +249,8 @@ export default function AnnualSummaryPage() {
       </header>
 
       <main className="max-w-5xl mx-auto px-4 pt-16 animate-in fade-in slide-in-from-bottom-4 duration-700">
-        <div className="mt-8 flex items-center gap-2">
-          <div className="flex items-center bg-white p-1 rounded-xl border shadow-sm">
+        <div className="mt-8 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center bg-white p-1 rounded-xl border shadow-sm w-fit">
             <Button
               variant="ghost"
               size="icon"
@@ -277,6 +303,28 @@ export default function AnnualSummaryPage() {
               onClick={() => setYear(year + 1)}
             >
               <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleDownloadReport}
+              title={`Baixar relatório anual consolidado de ${year} em PDF`}
+              className="h-10 px-3.5 text-xs font-semibold border-primary/20 text-primary hover:bg-primary/10 gap-1.5 rounded-xl shadow-2xs bg-white"
+            >
+              <FileDown className="h-4 w-4" />
+              <span>Baixar PDF</span>
+            </Button>
+            <Button
+              size="sm"
+              onClick={handleOpenReport}
+              title={`Abrir relatório anual consolidado de ${year} em PDF`}
+              className="h-10 px-3.5 text-xs font-semibold bg-primary hover:bg-primary/90 text-white gap-1.5 rounded-xl shadow-2xs"
+            >
+              <Eye className="h-4 w-4" />
+              <span>Abrir Relatório</span>
             </Button>
           </div>
         </div>

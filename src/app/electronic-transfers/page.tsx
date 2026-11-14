@@ -212,14 +212,22 @@ export default function ElectronicTransfersPage() {
     });
   };
 
+  const buildAnnualPdfRows = () =>
+    annualRows.map((r) => ({
+      monthLabel: format(r.dateObj, "MMMM", { locale: ptBR }),
+      monthlyAmount: r.monthlyAmount,
+      notes: r.notes,
+      hasRecord: r.hasRecord,
+    }));
+
   const handleOpenReport = () => {
     if (!settings) return;
-    generateAndOpenElectronicTransfersReport(transferData, selectedMonth, settings);
+    generateAndOpenElectronicTransfersReport(buildAnnualPdfRows(), currentYear, settings);
   };
 
   const handleDownloadReport = () => {
     if (!settings) return;
-    generateAndDownloadElectronicTransfersReport(transferData, selectedMonth, settings);
+    generateAndDownloadElectronicTransfersReport(buildAnnualPdfRows(), currentYear, settings);
   };
 
   if (!mounted || userLoading || !user || settingsLoading || teamLoading) {
@@ -310,19 +318,21 @@ export default function ElectronicTransfersPage() {
                   variant="outline"
                   size="sm"
                   onClick={handleDownloadReport}
+                  title={`Baixar relatório anual de ${currentYear} em PDF`}
                   className="h-9 px-3 text-xs font-semibold border-teal-200 text-teal-800 hover:bg-teal-50 gap-1.5 rounded-xl shadow-2xs"
                 >
                   <FileDown className="h-3.5 w-3.5" />
-                  <span>Baixar PDF</span>
+                  <span>Baixar PDF Anual</span>
                 </Button>
                 <Button
                   variant="outline"
                   size="sm"
                   onClick={handleOpenReport}
+                  title={`Abrir relatório anual de ${currentYear} em PDF`}
                   className="h-9 px-3 text-xs font-semibold border-teal-200 text-teal-800 hover:bg-teal-50 gap-1.5 rounded-xl shadow-2xs"
                 >
                   <Eye className="h-3.5 w-3.5" />
-                  <span>Abrir Relatório</span>
+                  <span>Relatório Anual</span>
                 </Button>
                 <Button
                   size="sm"

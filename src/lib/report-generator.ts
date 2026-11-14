@@ -8,7 +8,6 @@ import { ptBR } from 'date-fns/locale';
 import { LedgerEntry } from './ledger-store';
 import { UserSettings } from './settings-store';
 import { JwDonateData } from './jw-donate-store';
-import { ElectronicTransferMonthData } from './electronic-transfers-store';
 
 function buildMonthlyReportPdf(
   entries: LedgerEntry[], 
@@ -439,82 +438,117 @@ export function generateAndDownloadJwDonateReport(
   doc.save(fileName);
 }
 
+export interface ElectronicTransferAnnualPdfRow {
+  monthLabel: string;
+  monthlyAmount: number;
+  notes?: string;
+  hasRecord: boolean;
+}
+
 export function buildElectronicTransfersReportPdf(
-  transferData: ElectronicTransferMonthData,
-  selectedMonth: Date,
+  annualRows: ElectronicTransferAnnualPdfRow[],
+  year: number,
   settings: UserSettings
 ): jsPDF {
   const doc = new jsPDF();
-  const monthName = format(selectedMonth, "MMMM 'de' yyyy", { locale: ptBR });
   const primaryColor = [13, 148, 136]; // Teal/Emerald theme for electronic transfers
 
-  doc.setFontSize(20);
+  doc.setFontSize(19);
   doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
-  doc.text('Demonstrativo de Transferências Eletrônicas', 14, 20);
+  doc.text('Demonstrativo Anual de Transferências Eletrônicas', 14, 20);
 
-  doc.setFontSize(13);
+  doc.setFontSize(12);
   doc.setTextColor(100, 100, 100);
   const formattedCong = settings.congregationName
     ? (settings.congregationName.toLowerCase().startsWith('congregação')
         ? settings.congregationName
         : `Congregação ${settings.congregationName}`)
     : '';
-  const capitalizedMonth = monthName.charAt(0).toUpperCase() + monthName.slice(1);
   const titleSub = formattedCong
-    ? `PIX e Transferências Bancárias • ${capitalizedMonth} • ${formattedCong}`
-    : `PIX e Transferências Bancárias • ${capitalizedMonth}`;
-  doc.text(titleSub, 14, 29);
+    ? `PIX e Transferências Bancárias • Ano ${year} • ${formattedCong}`
+    : `PIX e Transferências Bancárias • Ano ${year}`;
+  doc.text(titleSub, 14, 28.5);
 
   doc.setFontSize(10);
-  doc.text(`Secretário: ${settings.secretaryName || "____________________"}`, 14, 37);
-  doc.text(`Servo de Contas: ${settings.accountsServantName || "____________________"}`, 14, 43);
-  doc.text(`Gerado em: ${format(new Date(), "dd/MM/yyyy 'às' HH:mm")}`, 14, 49);
+  doc.text(`Secretário: ${settings.secretaryName || "____________________"}`, 14, 36.5);
+  doc.text(`Servo de Contas: ${settings.accountsServantName || "____________________"}`, 14, 42.5);
+  doc.text(`Gerado em: ${format(new Date(), "dd/MM/yyyy 'às' HH:mm")}`, 14, 48.5);
 
-  doc.text('__________________________', 35, 75);
-  doc.text('Assinatura Secretário', 60, 80, { align: 'center' } as any);
-  doc.text('__________________________', 120, 75);
-  doc.text('Assinatura Servo de Contas', 145, 80, { align: 'center' } as any);
+  doc.text('__________________________', 35, 70);
+  doc.text('Assinatura Secretário', 60, 75, { align: 'center' } as any);
+  doc.text('__________________________', 120, 70);
+  doc.text('Assinatura Servo de Contas', 145, 75, { align: 'center' } as any);
 
-  const monthlyAmount = transferData.monthlyAmount || 0;
+  const annualTotal = annualRows.reduce((acc, r) => acc + (r.monthlyAmount || 0), 0);
+  const registeredCount = annualRows.filter((r) => r.hasRecord && r.monthlyAmount > 0).length;
 
-  const tableData = [
-    [
-      'Soma Total das Transferências Eletrônicas no Mês (PIX / Transferência Bancária)',
-      `R$ ${monthlyAmount.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
-    ],
-  ];
+  doc.setFillColor(240, 253, 250);
+  doc.rect(14, 83, 182, 20, 'F');
+
+  doc.setFontSize(9.5);
+  doc.setTextColor(50, 50, 50);
+  doc.text(`RESUMO ANUAL • ${year}`, 18, 90);
+
+  doc.setFontSize(10);
+  doc.text(`Meses com registro: ${registeredCount} de 12`, 18, 98);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+  doc.setFontSize(11.5);
+  doc.text(
+    `TOTAL ANUAL (${year}): R$ ${annualTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+    192,
+    98,
+    { align: 'right' } as any
+  );
+  doc.setFont('helvetica', 'normal');
+
+  const tableBody = annualRows.map((row) => [
+    row.monthLabel.charAt(0).toUpperCase() + row.monthLabel.slice(1),
+    row.hasRecord && row.monthlyAmount > 0 ? 'Registrado' : 'Sem lançamento',
+    row.notes?.trim() || '-',
+    `R$ ${(row.monthlyAmount || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+  ]);
+
+  tableBody.push([
+    `TOTAL ANUAL (${year})`,
+    `${registeredCount} meses`,
+    '',
+    `R$ ${annualTotal.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+  ]);
 
   (doc as any).autoTable({
-    startY: 95,
-    head: [['Descrição / Categoria', 'Valor (R$)']],
-    body: tableData,
+    startY: 110,
+    head: [['Mês', 'Status', 'Observações', 'Valor do Mês (R$)']],
+    body: tableBody,
     headStyles: {
       fillColor: primaryColor,
       textColor: [255, 255, 255],
       fontStyle: 'bold',
+      fontSize: 9,
+    },
+    styles: {
+      fontSize: 8.5,
+      cellPadding: 2.5,
     },
     alternateRowStyles: {
-      fillColor: [240, 253, 250],
+      fillColor: [248, 250, 252],
     },
     columnStyles: {
-      0: { cellWidth: 132, fontStyle: 'bold' },
-      1: { cellWidth: 'auto', halign: 'right', fontStyle: 'bold' },
+      0: { cellWidth: 34, fontStyle: 'bold' },
+      1: { cellWidth: 32 },
+      2: { cellWidth: 'auto' },
+      3: { cellWidth: 38, halign: 'right', fontStyle: 'bold' },
+    },
+    didParseCell: (cellData: any) => {
+      if (cellData.row.index === tableBody.length - 1) {
+        cellData.cell.styles.fontStyle = 'bold';
+        cellData.cell.styles.fillColor = [204, 251, 241];
+        cellData.cell.styles.textColor = [17, 94, 89];
+      }
     },
     theme: 'grid',
   });
-
-  let notesY = (doc as any).lastAutoTable?.finalY || 125;
-
-  if (transferData.notes && transferData.notes.trim()) {
-    notesY += 12;
-    doc.setFontSize(10);
-    doc.setTextColor(50, 50, 50);
-    doc.setFont('helvetica', 'bold');
-    doc.text('Observações / Conferência do Extrato:', 14, notesY);
-    doc.setFont('helvetica', 'normal');
-    const splitNotes = doc.splitTextToSize(transferData.notes.trim(), 180);
-    doc.text(splitNotes, 14, notesY + 6);
-  }
 
   const pageCount = (doc as any).internal.getNumberOfPages();
   for (let i = 1; i <= pageCount; i++) {
@@ -523,7 +557,7 @@ export function buildElectronicTransfersReportPdf(
     doc.setFontSize(8);
     doc.setTextColor(150, 150, 150);
     doc.text(
-      `Página ${i} de ${pageCount} - Relatório Transferências Eletrônicas`,
+      `Página ${i} de ${pageCount} - Relatório Anual de Transferências Eletrônicas (${year})`,
       14,
       doc.internal.pageSize.height - 10
     );
@@ -533,14 +567,13 @@ export function buildElectronicTransfersReportPdf(
 }
 
 export function generateAndOpenElectronicTransfersReport(
-  transferData: ElectronicTransferMonthData,
-  selectedMonth: Date,
+  annualRows: ElectronicTransferAnnualPdfRow[],
+  year: number,
   settings: UserSettings
 ) {
-  const doc = buildElectronicTransfersReportPdf(transferData, selectedMonth, settings);
-  const monthName = format(selectedMonth, "MMMM 'de' yyyy", { locale: ptBR });
+  const doc = buildElectronicTransfersReportPdf(annualRows, year, settings);
   const pdfOutput = doc.output('blob');
-  const fileName = `Relatorio-Transferencias-Eletronicas-${monthName.replace(/ /g, '-')}.pdf`;
+  const fileName = `Relatorio-Anual-Transferencias-Eletronicas-${year}.pdf`;
 
   try {
     const pdfUrl = URL.createObjectURL(pdfOutput);
@@ -555,13 +588,203 @@ export function generateAndOpenElectronicTransfersReport(
 }
 
 export function generateAndDownloadElectronicTransfersReport(
-  transferData: ElectronicTransferMonthData,
-  selectedMonth: Date,
+  annualRows: ElectronicTransferAnnualPdfRow[],
+  year: number,
   settings: UserSettings
 ) {
-  const doc = buildElectronicTransfersReportPdf(transferData, selectedMonth, settings);
-  const monthName = format(selectedMonth, "MMMM 'de' yyyy", { locale: ptBR });
-  const fileName = `Relatorio-Transferencias-Eletronicas-${monthName.replace(/ /g, '-')}.pdf`;
+  const doc = buildElectronicTransfersReportPdf(annualRows, year, settings);
+  const fileName = `Relatorio-Anual-Transferencias-Eletronicas-${year}.pdf`;
+  doc.save(fileName);
+}
+
+export interface AnnualSummaryPdfRow {
+  monthLabel: string;
+  worldwideWork: number;
+  congregation: number;
+  jwDonate: number;
+  electronicTransfers: number;
+  total: number;
+}
+
+export function buildAnnualSummaryReportPdf(
+  rows: AnnualSummaryPdfRow[],
+  year: number,
+  settings: UserSettings
+): jsPDF {
+  const doc = new jsPDF();
+  const primaryColor = [74, 58, 255]; // Roxo do tema
+
+  const formatBrl = (val: number) =>
+    `R$ ${(val || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`;
+
+  doc.setFontSize(20);
+  doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+  doc.text('Resumo Anual de Donativos', 14, 20);
+
+  doc.setFontSize(12);
+  doc.setTextColor(100, 100, 100);
+  const formattedCong = settings.congregationName
+    ? (settings.congregationName.toLowerCase().startsWith('congregação')
+        ? settings.congregationName
+        : `Congregação ${settings.congregationName}`)
+    : '';
+  const titleSub = formattedCong
+    ? `Consolidado Anual • Ano ${year} • ${formattedCong}`
+    : `Consolidado Anual • Ano ${year}`;
+  doc.text(titleSub, 14, 28.5);
+
+  doc.setFontSize(10);
+  doc.text(`Secretário: ${settings.secretaryName || "____________________"}`, 14, 36.5);
+  doc.text(`Servo de Contas: ${settings.accountsServantName || "____________________"}`, 14, 42.5);
+  doc.text(`Gerado em: ${format(new Date(), "dd/MM/yyyy 'às' HH:mm")}`, 14, 48.5);
+
+  doc.text('__________________________', 35, 69);
+  doc.text('Assinatura Secretário', 60, 74, { align: 'center' } as any);
+  doc.text('__________________________', 120, 69);
+  doc.text('Assinatura Servo de Contas', 145, 74, { align: 'center' } as any);
+
+  const totals = rows.reduce(
+    (acc, r) => ({
+      worldwideWork: acc.worldwideWork + (r.worldwideWork || 0),
+      congregation: acc.congregation + (r.congregation || 0),
+      jwDonate: acc.jwDonate + (r.jwDonate || 0),
+      electronicTransfers: acc.electronicTransfers + (r.electronicTransfers || 0),
+      total: acc.total + (r.total || 0),
+    }),
+    { worldwideWork: 0, congregation: 0, jwDonate: 0, electronicTransfers: 0, total: 0 }
+  );
+
+  doc.setFillColor(245, 245, 255);
+  doc.rect(14, 81, 182, 27, 'F');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(30, 41, 59);
+  doc.text(`RESUMO ANUAL CONSOLIDADO • ${year}`, 18, 88);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(50, 50, 50);
+  doc.text(`Obra Mundial (Caixa): ${formatBrl(totals.worldwideWork)}`, 18, 95.5);
+  doc.text(`Congregação (Caixa): ${formatBrl(totals.congregation)}`, 105, 95.5);
+  doc.text(`donate.jw.org: ${formatBrl(totals.jwDonate)}`, 18, 102);
+  doc.text(`Transf. Eletrônicas: ${formatBrl(totals.electronicTransfers)}`, 105, 102);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);
+  doc.setFontSize(11);
+  doc.text(
+    `TOTAL CONSOLIDADO (${year}): ${formatBrl(totals.total)}`,
+    192,
+    88,
+    { align: 'right' } as any
+  );
+  doc.setFont('helvetica', 'normal');
+
+  const tableBody = rows.map((r) => [
+    r.monthLabel.charAt(0).toUpperCase() + r.monthLabel.slice(1),
+    formatBrl(r.worldwideWork),
+    formatBrl(r.congregation),
+    r.jwDonate > 0 ? formatBrl(r.jwDonate) : '-',
+    r.electronicTransfers > 0 ? formatBrl(r.electronicTransfers) : '-',
+    formatBrl(r.total),
+  ]);
+
+  tableBody.push([
+    `TOTAL ANUAL (${year})`,
+    formatBrl(totals.worldwideWork),
+    formatBrl(totals.congregation),
+    formatBrl(totals.jwDonate),
+    formatBrl(totals.electronicTransfers),
+    formatBrl(totals.total),
+  ]);
+
+  (doc as any).autoTable({
+    startY: 114,
+    head: [[
+      'Mês',
+      'Obra Mundial (Caixa)',
+      'Congregação (Caixa)',
+      'donate.jw.org',
+      'Transf. Eletrônicas',
+      'Total do Mês',
+    ]],
+    body: tableBody,
+    headStyles: {
+      fillColor: primaryColor,
+      textColor: [255, 255, 255],
+      fontStyle: 'bold',
+      fontSize: 8,
+    },
+    styles: {
+      fontSize: 8,
+      cellPadding: 2.3,
+    },
+    alternateRowStyles: {
+      fillColor: [250, 250, 255],
+    },
+    columnStyles: {
+      0: { cellWidth: 26, fontStyle: 'bold' },
+      1: { cellWidth: 32, halign: 'right' },
+      2: { cellWidth: 32, halign: 'right' },
+      3: { cellWidth: 30, halign: 'right' },
+      4: { cellWidth: 30, halign: 'right' },
+      5: { cellWidth: 'auto', halign: 'right', fontStyle: 'bold' },
+    },
+    didParseCell: (cellData: any) => {
+      if (cellData.row.index === tableBody.length - 1) {
+        cellData.cell.styles.fontStyle = 'bold';
+        cellData.cell.styles.fillColor = [238, 242, 255];
+        cellData.cell.styles.textColor = [55, 48, 163];
+      }
+    },
+    theme: 'grid',
+  });
+
+  const pageCount = (doc as any).internal.getNumberOfPages();
+  for (let i = 1; i <= pageCount; i++) {
+    doc.setPage(i);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(150, 150, 150);
+    doc.text(
+      `Página ${i} de ${pageCount} - Resumo Anual de Donativos (${year})`,
+      14,
+      doc.internal.pageSize.height - 10
+    );
+  }
+
+  return doc;
+}
+
+export function generateAndOpenAnnualSummaryReport(
+  rows: AnnualSummaryPdfRow[],
+  year: number,
+  settings: UserSettings
+) {
+  const doc = buildAnnualSummaryReportPdf(rows, year, settings);
+  const pdfOutput = doc.output('blob');
+  const fileName = `Resumo-Anual-Donativos-${year}.pdf`;
+
+  try {
+    const pdfUrl = URL.createObjectURL(pdfOutput);
+    const newWindow = window.open(pdfUrl, '_blank');
+    if (!newWindow || newWindow.closed || typeof newWindow.closed === 'undefined') {
+      doc.save(fileName);
+    }
+  } catch (err) {
+    console.error('Erro ao abrir PDF, baixando como alternativa:', err);
+    doc.save(fileName);
+  }
+}
+
+export function generateAndDownloadAnnualSummaryReport(
+  rows: AnnualSummaryPdfRow[],
+  year: number,
+  settings: UserSettings
+) {
+  const doc = buildAnnualSummaryReportPdf(rows, year, settings);
+  const fileName = `Resumo-Anual-Donativos-${year}.pdf`;
   doc.save(fileName);
 }
 

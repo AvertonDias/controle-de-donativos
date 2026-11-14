@@ -24,6 +24,7 @@ import {
   Trash2,
   FileDown,
   Lock,
+  Building,
 } from "lucide-react";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -454,6 +455,13 @@ export default function LimitBalancePage() {
 
   const { settings } = useUserSettings(targetUserId);
 
+  const rawCongregation = settings?.congregationName?.trim();
+  const congregationNameDisplay = rawCongregation
+    ? (rawCongregation.toLowerCase().startsWith("congregação")
+        ? rawCongregation
+        : `Congregação ${rawCongregation}`)
+    : (settings?.workMode === "team" ? "Congregação" : "");
+
   const handleGeneratePdf = () => {
     generateAndDownloadLimitBalancePdf({
       referenceYear,
@@ -480,30 +488,36 @@ export default function LimitBalancePage() {
   return (
     <div className="min-h-screen bg-background pb-16 print:bg-white print:pb-0">
       {/* Header Não Imprimível */}
-      <header className="sticky top-0 bg-white border-b z-50 shadow-sm print:hidden">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <SidebarTrigger className="text-primary">
-              <Menu />
+      <header className="fixed top-0 left-0 right-0 bg-white border-b z-[60] shadow-sm print:hidden">
+        <div className="px-4 h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <SidebarTrigger className="text-primary hover:bg-primary/5 shrink-0">
+              <Menu className="h-6 w-6" />
             </SidebarTrigger>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2">
-                  <Scale className="text-primary h-5 w-5" />
-                  Cálculo do Saldo Limite
-                </h1>
+
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="relative h-9 w-9 overflow-hidden rounded-xl shrink-0 bg-primary/10 flex items-center justify-center text-primary">
+                <Scale className="h-5 w-5" />
               </div>
-              <p className="text-xs text-muted-foreground hidden sm:block">
-                Conforme as instruções S-27b (parágrafos 8 a 10)
-              </p>
+              <div className="flex flex-col justify-center min-w-0">
+                <h1 className="text-base sm:text-xl font-headline font-bold text-primary tracking-tight leading-none truncate">
+                  Saldo Limite
+                </h1>
+                {congregationNameDisplay && (
+                  <span className="text-xs sm:text-sm font-bold text-primary/85 flex items-center gap-1.5 mt-0.5 truncate">
+                    <Building className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span className="truncate">{congregationNameDisplay}</span>
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <Button
               onClick={handleGeneratePdf}
               size="sm"
-              className="shadow-sm bg-primary hover:bg-primary/90 text-white font-medium gap-1.5"
+              className="h-9 px-3 text-xs font-semibold shadow-sm bg-primary hover:bg-primary/90 text-white gap-1.5 rounded-xl"
               title="Gerar e baixar PDF do Formulário S-27b"
             >
               <FileDown className="h-4 w-4" />
@@ -513,7 +527,7 @@ export default function LimitBalancePage() {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 pt-6">
+      <main className="max-w-5xl mx-auto px-4 pt-20 print:pt-0">
         {/* Banner de Ajuda e Acesso ao Guia Completo */}
         <div className="mb-6 print:hidden">
           <GuideModal />
