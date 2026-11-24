@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAdminServices } from '@/lib/firebase-admin';
 
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
 const TeamPushSchema = z.object({
   targetUserId: z.string().min(1).max(128),
   type: z.enum(['entry_created', 'entry_confirmed']),
@@ -17,7 +20,7 @@ const INVALID_TOKEN_CODES = new Set([
 ]);
 
 export async function POST(req: NextRequest) {
-  const admin = getAdminServices();
+  const admin = await getAdminServices();
   if (!admin) {
     return NextResponse.json(
       { error: 'Servidor de push não configurado' },

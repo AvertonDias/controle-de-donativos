@@ -1,7 +1,7 @@
-import { cert, getApp, getApps, initializeApp, App } from 'firebase-admin/app';
-import { getAuth, Auth } from 'firebase-admin/auth';
-import { getFirestore, Firestore } from 'firebase-admin/firestore';
-import { getMessaging, Messaging } from 'firebase-admin/messaging';
+import type { App } from 'firebase-admin/app';
+import type { Auth } from 'firebase-admin/auth';
+import type { Firestore } from 'firebase-admin/firestore';
+import type { Messaging } from 'firebase-admin/messaging';
 
 export interface FirebaseAdminServices {
   app: App;
@@ -29,21 +29,28 @@ export function isAdminConfigured(): boolean {
   return Boolean(projectId && clientEmail && privateKey.includes('BEGIN PRIVATE KEY'));
 }
 
-export function getAdminServices(): FirebaseAdminServices | null {
+export async function getAdminServices(): Promise<FirebaseAdminServices | null> {
   if (!isAdminConfigured()) {
     return null;
   }
 
   try {
+    const [appMod, authMod, firestoreMod, messagingMod] = await Promise.all([
+      import('firebase-admin/app'),
+      import('firebase-admin/auth'),
+      import('firebase-admin/firestore'),
+      import('firebase-admin/messaging'),
+    ]);
+
     const projectId = process.env.FIREBASE_PROJECT_ID!.trim();
     const clientEmail = process.env.FIREBASE_CLIENT_EMAIL!.trim();
     const privateKey = normalizePrivateKey(process.env.FIREBASE_PRIVATE_KEY);
 
     const app =
-      getApps().length > 0
-        ? getApp()
-        : initializeApp({
-            credential: cert({
+      appMod.getApps().length > 0
+        ? appMod.getApp()
+        : appMod.initializeApp({
+            credential: appMod.cert({
               projectId,
               clientEmail,
               privateKey,
@@ -53,9 +60,9 @@ export function getAdminServices(): FirebaseAdminServices | null {
 
     return {
       app,
-      auth: getAuth(app),
-      db: getFirestore(app),
-      messaging: getMessaging(app),
+      auth: authMod.getAuth(app),
+      db: firestoreMod.getFirestore(app),
+      messaging: messagingMod.getMessaging(app),
     };
   } catch (err) {
     console.error('Erro ao inicializar Firebase Admin SDK:', err);

@@ -1,6 +1,9 @@
-import crypto from 'node:crypto';
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminServices } from '@/lib/firebase-admin';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
 
 const INVALID_TOKEN_CODES = new Set([
   'messaging/registration-token-not-registered',
@@ -65,20 +68,19 @@ function verifyCronSecret(req: NextRequest): { ok: boolean; status: number; erro
 }
 
 async function handleCron(req: NextRequest) {
-  const authCheck = verifyCronSecret(req);
-  if (!authCheck.ok) {
-    return NextResponse.json({ error: authCheck.error }, { status: authCheck.status });
-  }
-
-  const admin = getAdminServices();
-  if (!admin) {
-    return NextResponse.json(
-      { error: 'Servidor de push não configurado' },
-      { status: 503 }
-    );
-  }
-
   try {
+    const authCheck = verifyCronSecret(req);
+    if (!authCheck.ok) {
+      return NextResponse.json({ error: authCheck.error }, { status: authCheck.status });
+    }
+
+    const admin = await getAdminServices();
+    if (!admin) {
+      return NextResponse.json(
+        { error: 'Servidor de push não configurado' },
+        { status: 503 }
+      );
+    }
     const tokenGroupSnap = await admin.db.collectionGroup('fcmTokens').get();
     if (tokenGroupSnap.empty) {
       return NextResponse.json({ ok: true, usersChecked: 0, notificationsSent: 0 });
