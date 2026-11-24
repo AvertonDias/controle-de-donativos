@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { useUser, useFirestore } from "@/firebase";
+import { useUser, useFirestore, useFirebaseApp } from "@/firebase";
 import { useUserSettings } from "@/lib/settings-store";
 import { useJwDonate } from "@/lib/jw-donate-store";
 import { doc, setDoc } from "firebase/firestore";
@@ -54,6 +54,7 @@ import {
   requestNotificationPermission, 
   sendReceiptNotification 
 } from "@/lib/notification-service";
+import { registerDevicePushToken } from "@/lib/fcm-client";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -78,6 +79,7 @@ const DAYS_OF_WEEK = [
 export default function SettingsPage() {
   const router = useRouter();
   const firestore = useFirestore();
+  const firebaseApp = useFirebaseApp();
   const { user, loading: userLoading } = useUser();
   const { isHelper, effectiveUserId, loading: teamLoading } = useTeamMembership(user?.uid);
   const storedSecretary = user?.uid ? getStoredLinkedSecretary(user.uid) : null;
@@ -204,6 +206,7 @@ export default function SettingsPage() {
       const res = await requestNotificationPermission();
       setPermissionStatus(res);
       if (res === 'granted') {
+        await registerDevicePushToken(firebaseApp, firestore, user?.uid, true);
         toast({
           title: "Notificações Ativadas!",
           description: "Você receberá lembretes automáticos dos recibos no horário configurado no dia seguinte ao lançamento.",
@@ -226,6 +229,7 @@ export default function SettingsPage() {
     }
     
     if (status === 'granted') {
+      await registerDevicePushToken(firebaseApp, firestore, user?.uid, true);
       const timeStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       const success = await sendReceiptNotification(
         "🔔 Lembrete de Teste - Controle de Donativos",
@@ -776,7 +780,7 @@ export default function SettingsPage() {
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                      Como estava antes: apenas o secretário adiciona e confere os recibos diretamente. Sem fluxo de aprovação de terceiros.
+                      Apenas o secretário adiciona e confere os recibos diretamente. Sem fluxo de aprovação de terceiros.
                     </p>
                   </div>
                 </button>

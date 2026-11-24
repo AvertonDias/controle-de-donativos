@@ -3,7 +3,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { useUser, useFirestore } from "@/firebase";
+import { useUser, useFirestore, useFirebaseApp } from "@/firebase";
 import { useLedger } from "@/lib/ledger-store";
 import { useUserSettings } from "@/lib/settings-store";
 import { SummaryCards } from "@/components/ledger/summary-cards";
@@ -27,6 +27,7 @@ import { JwDonateCard } from "@/components/ledger/jw-donate-card";
 import { TermsModal } from "@/components/terms-modal";
 import { WhatsNewModal } from "@/components/whats-new-modal";
 import { checkAndTriggerRecentReceiptReminders, requestNotificationPermission } from "@/lib/notification-service";
+import { registerDevicePushToken } from "@/lib/fcm-client";
 import { DashboardTour, QuickTourButton } from "@/components/dashboard-tour";
 import { useTeamMembership, linkHelperAccount, getPendingInvite, getStoredLinkedSecretary, clearPendingInvite } from "@/lib/team-store";
 import { getStoredRole } from "@/lib/role-store";
@@ -53,6 +54,7 @@ export default function Home() {
   const { toast } = useToast();
   const { user, loading: userLoading } = useUser();
   const firestore = useFirestore();
+  const firebaseApp = useFirebaseApp();
   const { isHelper, effectiveUserId, effectiveRole, congregationName: membershipCongregation, loading: teamLoading } = useTeamMembership(user?.uid);
   const storedSecImmediate = user?.uid ? getStoredLinkedSecretary(user.uid) : null;
   const pendingInvImmediate = getPendingInvite();
@@ -146,8 +148,12 @@ export default function Home() {
   React.useEffect(() => {
     setMounted(true);
     // Solicita permissão de notificações imediatamente ao carregar o app
-    requestNotificationPermission();
-  }, []);
+    requestNotificationPermission().then((perm) => {
+      if (perm === 'granted' && user?.uid && firebaseApp && firestore) {
+        registerDevicePushToken(firebaseApp, firestore, user.uid);
+      }
+    });
+  }, [user?.uid, firebaseApp, firestore]);
 
   const { entries, addEntry, updateEntry, deleteEntry, confirmEntry, isLoaded } = useLedger(selectedMonth, targetUserId);
   const { jwData, updateJwDonate } = useJwDonate(selectedMonth, targetUserId);

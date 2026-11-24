@@ -9,7 +9,7 @@ import {
   checkNativeNotificationPermission 
 } from "./capacitor-adapter";
 
-export const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "BNEmLe6Iu26UW0zmatjmd81r6PyGBmWFQusyDvk9RfEXcgzhSh9ScRO1d4emxZpcCXeSxsbuCu5eGK1RNk46lVY";
+export const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "BHYvcVHt3JU6LB0SFc3PRjz1vcARMhZz2VDvycQhVSJiaoJs0SxCK0As7ahE6WP2CBzFq7E_xx6TwzG2Ebn4208";
 
 const NOTIFIED_STORAGE_KEY = "donativos_notified_receipt_ids";
 

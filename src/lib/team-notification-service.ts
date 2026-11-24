@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from 'react';
+import { getAuth } from 'firebase/auth';
 import { collection, addDoc, serverTimestamp, query, orderBy, onSnapshot, limit } from 'firebase/firestore';
 import { sendReceiptNotification } from './notification-service';
 
@@ -18,6 +19,33 @@ export interface TeamNotificationData {
   dailySum?: number;
   createdTimestamp: number;
   createdAt?: any;
+}
+
+async function dispatchServerTeamPush(payload: {
+  targetUserId: string;
+  type: 'entry_created' | 'entry_confirmed';
+  title: string;
+  message: string;
+  notifId?: string;
+  date?: string;
+}) {
+  if (typeof window === 'undefined') return;
+  try {
+    const auth = getAuth();
+    const idToken = await auth.currentUser?.getIdToken();
+    if (!idToken) return;
+
+    await fetch('/api/push/team', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Silencioso para não interromper fluxo offline/local quando o servidor de push não está disponível
+  }
 }
 
 /**
@@ -49,7 +77,7 @@ export async function sendTeamEntryCreatedNotification(
 
   try {
     const notifCollection = collection(firestore, 'users', targetUserId, 'team_notifications');
-    await addDoc(notifCollection, {
+    const docRef = await addDoc(notifCollection, {
       targetUserId,
       toRole,
       fromRole,
@@ -62,6 +90,15 @@ export async function sendTeamEntryCreatedNotification(
       dailySum: entry.dailySum || 0,
       createdAt: serverTimestamp(),
       createdTimestamp: Date.now(),
+    });
+
+    dispatchServerTeamPush({
+      targetUserId,
+      type: 'entry_created',
+      title,
+      message,
+      notifId: docRef.id,
+      date: entry.date,
     });
   } catch (err) {
     console.error('Erro ao enviar notificação de lançamento na equipe:', err);
@@ -96,7 +133,7 @@ export async function sendTeamEntryConfirmedNotification(
 
   try {
     const notifCollection = collection(firestore, 'users', targetUserId, 'team_notifications');
-    await addDoc(notifCollection, {
+    const docRef = await addDoc(notifCollection, {
       targetUserId,
       toRole,
       fromRole,
@@ -108,6 +145,15 @@ export async function sendTeamEntryConfirmedNotification(
       date: entry.date,
       createdAt: serverTimestamp(),
       createdTimestamp: Date.now(),
+    });
+
+    dispatchServerTeamPush({
+      targetUserId,
+      type: 'entry_confirmed',
+      title,
+      message,
+      notifId: docRef.id,
+      date: entry.date,
     });
   } catch (err) {
     console.error('Erro ao enviar notificação de confirmação na equipe:', err);
