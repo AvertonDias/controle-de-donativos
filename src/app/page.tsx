@@ -28,6 +28,7 @@ import { TermsModal } from "@/components/terms-modal";
 import { WhatsNewModal } from "@/components/whats-new-modal";
 import { checkAndTriggerRecentReceiptReminders, requestNotificationPermission } from "@/lib/notification-service";
 import { registerDevicePushToken } from "@/lib/fcm-client";
+import { NotificationPermissionBanner } from "@/components/notification-permission-banner";
 import { DashboardTour, QuickTourButton } from "@/components/dashboard-tour";
 import { useTeamMembership, linkHelperAccount, getPendingInvite, getStoredLinkedSecretary, clearPendingInvite } from "@/lib/team-store";
 import { getStoredRole } from "@/lib/role-store";
@@ -467,6 +468,8 @@ export default function Home() {
             </Button>
           </div>
         </div>
+
+        <NotificationPermissionBanner />
 
         <section id="summary-cards-container" className="transition-all rounded-2xl">
           <SummaryCards totals={filteredTotals} />
