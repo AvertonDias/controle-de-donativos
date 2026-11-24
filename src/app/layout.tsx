@@ -7,6 +7,7 @@ import { InstallPwaPrompt } from '@/components/install-pwa-prompt';
 import { NativeInitializer } from '@/components/native-initializer';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from '@/components/app-sidebar';
+import { AppFooter } from '@/components/app-footer';
 import Script from 'next/script';
 
 export const metadata: Metadata = {
@@ -47,8 +48,11 @@ export default function RootLayout({
           <SidebarProvider>
             <div className="flex min-h-screen w-full bg-background">
               <AppSidebar />
-              <div className="flex-1 w-full overflow-x-hidden">
-                {children}
+              <div className="flex-1 w-full overflow-x-hidden flex flex-col min-h-screen">
+                <div className="flex-1 flex flex-col">
+                  {children}
+                </div>
+                <AppFooter />
               </div>
             </div>
           </SidebarProvider>

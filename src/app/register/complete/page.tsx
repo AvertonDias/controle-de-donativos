@@ -140,7 +140,7 @@ export default function CompleteRegistrationPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50/50 px-4 py-8">
+    <div className="flex-1 flex flex-col items-center justify-center bg-slate-50/50 px-4 py-8">
       <div className="w-full max-w-lg space-y-6">
         {/* Header com Logo */}
         <div className="flex flex-col items-center text-center space-y-2 mb-2">

@@ -188,7 +188,7 @@ export default function JwDonatePage() {
   }
 
   return (
-    <div className="min-h-screen pb-24 bg-background">
+    <div className="flex-1 pb-12 bg-background">
       {/* Top Header */}
       <header className="fixed top-0 left-0 right-0 bg-white border-b z-50 shadow-xs">
         <div className="px-4 h-16 flex items-center justify-between">
@@ -530,10 +530,6 @@ export default function JwDonatePage() {
           </form>
         </DialogContent>
       </Dialog>
-
-      <footer className="mt-12 py-8 border-t text-center text-muted-foreground text-xs px-4">
-        <p>© {new Date().getFullYear()} Controle de Donativos • Gestão do donate.jw.org</p>
-      </footer>
     </div>
   );
 }

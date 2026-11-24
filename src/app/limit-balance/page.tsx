@@ -486,7 +486,7 @@ export default function LimitBalancePage() {
   };
 
   return (
-    <div className="min-h-screen bg-background pb-16 print:bg-white print:pb-0">
+    <div className="flex-1 bg-background pb-12 print:bg-white print:pb-0">
       {/* Header Não Imprimível */}
       <header className="fixed top-0 left-0 right-0 bg-white border-b z-[60] shadow-sm print:hidden">
         <div className="px-4 h-16 flex items-center justify-between gap-2">

@@ -26,7 +26,7 @@ import { useJwDonate } from "@/lib/jw-donate-store";
 import { JwDonateCard } from "@/components/ledger/jw-donate-card";
 import { TermsModal } from "@/components/terms-modal";
 import { WhatsNewModal } from "@/components/whats-new-modal";
-import { checkAndTriggerReceiptReminders, requestNotificationPermission, getNotificationPermissionStatus } from "@/lib/notification-service";
+import { checkAndTriggerRecentReceiptReminders, requestNotificationPermission } from "@/lib/notification-service";
 import { DashboardTour, QuickTourButton } from "@/components/dashboard-tour";
 import { useTeamMembership, linkHelperAccount, getPendingInvite, getStoredLinkedSecretary, clearPendingInvite } from "@/lib/team-store";
 import { getStoredRole } from "@/lib/role-store";
@@ -249,15 +249,32 @@ export default function Home() {
   }, [user, userLoading, settings, settingsLoading, teamLoading, isHelper, router]);
 
   React.useEffect(() => {
-    if (isLoaded && settings) {
-      checkAndTriggerReceiptReminders(
-        entries,
-        settings.receiptRemindersEnabled ?? true,
-        settings.reminderTime || "11:00",
-        settings.meetingDays || [4, 6]
-      );
-    }
-  }, [entries, isLoaded, settings]);
+    if (!isLoaded || !settings || !firestore || !targetUserId) return;
+
+    let isCancelled = false;
+    let cleanupFn: (() => void) | undefined;
+
+    checkAndTriggerRecentReceiptReminders(
+      firestore,
+      targetUserId,
+      entries,
+      selectedMonth,
+      settings.receiptRemindersEnabled ?? true,
+      settings.reminderTime || "11:00",
+      settings.meetingDays || [4, 6]
+    ).then((cleanup) => {
+      if (isCancelled) {
+        cleanup();
+      } else {
+        cleanupFn = cleanup;
+      }
+    });
+
+    return () => {
+      isCancelled = true;
+      if (cleanupFn) cleanupFn();
+    };
+  }, [entries, isLoaded, settings, firestore, targetUserId, selectedMonth]);
 
   const filteredTotals = React.useMemo(() => {
     return entries.reduce(
@@ -369,7 +386,7 @@ export default function Home() {
   );
 
   return (
-    <div className="min-h-screen pb-24 bg-background">
+    <div className="flex-1 pb-16 bg-background">
       <header className="fixed top-0 left-0 right-0 bg-white border-b z-[60] shadow-sm">
         <div className="px-4 h-16 flex items-center justify-between">
           <div className="flex items-center gap-3 min-w-0">
@@ -610,10 +627,6 @@ export default function Home() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      
-      <footer className="mt-12 py-8 border-t text-center text-muted-foreground text-xs px-4">
-        <p suppressHydrationWarning>© {new Date().getFullYear()} Controle de Donativos • Transparência e propósito na gestão financeira.</p>
-      </footer>
     </div>
   );
 }

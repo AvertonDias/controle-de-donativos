@@ -540,7 +540,7 @@ export default function SettingsPage() {
   }
 
   return (
-    <div className="min-h-screen pb-24 bg-background">
+    <div className="flex-1 pb-12 bg-background">
       <header className="fixed top-0 left-0 right-0 bg-white border-b z-[60] shadow-sm">
         <div className="px-4 h-16 flex items-center justify-start gap-4">
           <SidebarTrigger 

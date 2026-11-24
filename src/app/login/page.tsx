@@ -226,7 +226,7 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50/50 px-4">
+    <div className="flex-1 flex items-center justify-center bg-slate-50/50 px-4 py-8">
       <Card className="w-full max-w-md shadow-xl border-slate-100 rounded-2xl bg-white">
         <CardHeader className="space-y-1 text-center">
           <div className="flex justify-center mb-4">
