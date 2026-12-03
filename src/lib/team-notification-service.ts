@@ -4,6 +4,9 @@ import { useEffect } from 'react';
 import { getAuth } from 'firebase/auth';
 import { collection, addDoc, serverTimestamp, query, orderBy, onSnapshot, limit } from 'firebase/firestore';
 import { sendReceiptNotification } from './notification-service';
+import { isNativeApp } from './capacitor-adapter';
+
+const DEFAULT_API_BASE_URL = 'https://controle-de-donativos.vercel.app';
 
 export interface TeamNotificationData {
   id?: string;
@@ -21,6 +24,14 @@ export interface TeamNotificationData {
   createdAt?: any;
 }
 
+function getTeamPushEndpoint(): string {
+  if (!isNativeApp()) {
+    return '/api/push/team';
+  }
+  const baseUrl = (process.env.NEXT_PUBLIC_API_BASE_URL || DEFAULT_API_BASE_URL).replace(/\/+$/, '');
+  return `${baseUrl}/api/push/team`;
+}
+
 async function dispatchServerTeamPush(payload: {
   targetUserId: string;
   type: 'entry_created' | 'entry_confirmed';
@@ -30,19 +41,29 @@ async function dispatchServerTeamPush(payload: {
   date?: string;
 }) {
   if (typeof window === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
   try {
     const auth = getAuth();
     const idToken = await auth.currentUser?.getIdToken();
     if (!idToken) return;
 
-    await fetch('/api/push/team', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${idToken}`,
-      },
-      body: JSON.stringify(payload),
-    });
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 8000) : null;
+
+    try {
+      await fetch(getTeamPushEndpoint(), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify(payload),
+        signal: controller?.signal,
+      });
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+    }
   } catch {
     // Silencioso para não interromper fluxo offline/local quando o servidor de push não está disponível
   }

@@ -1,5 +1,5 @@
-// Service Worker para PWA - Controle de Donativos com Suporte a Notificações
-const CACHE_NAME = 'donativos-v3';
+// Service Worker para PWA - Controle de Donativos com Suporte a Web Push (FCM)
+const CACHE_NAME = 'donativos-v4';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -9,9 +9,16 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(clients.claim());
 });
 
-// Evento fetch obrigatório para PWA (network-first com fallback para cache)
+// Evento fetch obrigatório para PWA (network-first com fallback para cache, ignorando rotas /api/)
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  try {
+    const url = new URL(event.request.url);
+    if (url.pathname.startsWith('/api/')) return;
+  } catch (e) {
+    // ignora URL inválida
+  }
+
   event.respondWith(
     fetch(event.request).catch(() => {
       return caches.match(event.request);
@@ -19,33 +26,70 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Manipulador para receber Notificações Web Push mesmo com o aplicativo fechado
+// Manipulador para receber Notificações Web Push (FCM) mesmo com o aplicativo fechado
 self.addEventListener('push', (event) => {
-  let data = { title: 'Lembrete de Donativos', body: 'Você tem lembretes de recibos pendentes.' };
+  let payload = {};
   if (event.data) {
     try {
-      data = event.data.json();
+      payload = event.data.json() || {};
     } catch (e) {
-      data.body = event.data.text();
+      payload = { body: event.data.text() };
     }
   }
 
+  const notif = payload.notification || {};
+  const dataPayload = payload.data || {};
+
+  const title =
+    notif.title ||
+    dataPayload.title ||
+    payload.title ||
+    'Controle de Donativos';
+
+  const body =
+    notif.body ||
+    dataPayload.body ||
+    payload.body ||
+    'Confira os recibos no Controle de Donativos.';
+
+  const tag = dataPayload.tag || payload.tag || 'donativos-reminder';
+  const targetUrl =
+    dataPayload.url ||
+    payload.url ||
+    (payload.fcmOptions && payload.fcmOptions.link) ||
+    '/';
+  const source = dataPayload.source || payload.source || '';
+
   const origin = self.location ? self.location.origin : '';
   const iconUrl = origin ? `${origin}/Icon.png` : '/Icon.png';
-  const badgeUrl = origin ? `${origin}/controne%20de%20donativos%20pb.png` : '/controne%20de%20donativos%20pb.png';
+  const badgeUrl = origin
+    ? `${origin}/controne%20de%20donativos%20pb.png`
+    : '/controne%20de%20donativos%20pb.png';
 
   const options = {
-    body: data.body || 'Confira os recibos no Controle de Donativos.',
-    icon: iconUrl,
+    body,
+    icon: notif.icon || iconUrl,
     badge: badgeUrl,
     vibrate: [200, 100, 200],
-    data: { url: data.url || '/' },
+    data: { url: targetUrl },
     renotify: true,
-    tag: data.tag || 'donativos-reminder'
+    tag,
   };
 
   event.waitUntil(
-    self.registration.showNotification(data.title || 'Controle de Donativos', options)
+    clients
+      .matchAll({ type: 'window', includeUncontrolled: true })
+      .then((clientList) => {
+        // Se for evento de equipe e o app já está aberto e visível em foco,
+        // o listener em tempo real da tela já exibe o alerta e notificação.
+        const hasFocusedWindow = clientList.some(
+          (c) => c.visibilityState === 'visible' && c.focused
+        );
+        if (source === 'team' && hasFocusedWindow) {
+          return Promise.resolve();
+        }
+        return self.registration.showNotification(title, options);
+      })
   );
 });
 
@@ -57,7 +101,6 @@ self.addEventListener('notificationclick', (event) => {
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      // Procura se o app já tem alguma aba aberta e foca nela
       for (const client of clientList) {
         if ('focus' in client) {
           if ('navigate' in client && !client.url.endsWith(urlToOpen)) {
@@ -66,7 +109,6 @@ self.addEventListener('notificationclick', (event) => {
           return client.focus();
         }
       }
-      // Se o app estava totalmente fechado, abre uma nova janela/aba do app
       if (clients.openWindow) {
         return clients.openWindow(urlToOpen);
       }
@@ -74,13 +116,15 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-// Recebe mensagens do cliente web para agendar ou disparar notificações
+// Recebe mensagens do cliente web para disparar notificações locais via SW
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SHOW_NOTIFICATION') {
     const { title, options } = event.data;
     const origin = self.location ? self.location.origin : '';
     const iconUrl = origin ? `${origin}/Icon.png` : '/Icon.png';
-    const badgeUrl = origin ? `${origin}/controne%20de%20donativos%20pb.png` : '/controne%20de%20donativos%20pb.png';
+    const badgeUrl = origin
+      ? `${origin}/controne%20de%20donativos%20pb.png`
+      : '/controne%20de%20donativos%20pb.png';
 
     self.registration.showNotification(title, {
       icon: iconUrl,

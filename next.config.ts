@@ -1,8 +1,17 @@
 import type {NextConfig} from 'next';
 
+const isCapacitorBuild = process.env.CAPACITOR_BUILD === 'true';
+
 const nextConfig: NextConfig = {
   /* config options here */
-  serverExternalPackages: ['firebase-admin', '@google-cloud/firestore', '@google-cloud/storage'],
+  ...(isCapacitorBuild
+    ? {
+        output: 'export',
+        trailingSlash: true,
+      }
+    : {
+        serverExternalPackages: ['firebase-admin', '@google-cloud/firestore', '@google-cloud/storage'],
+      }),
   typescript: {
     ignoreBuildErrors: true,
   },
@@ -10,6 +19,7 @@ const nextConfig: NextConfig = {
     ignoreDuringBuilds: true,
   },
   images: {
+    ...(isCapacitorBuild ? { unoptimized: true } : {}),
     remotePatterns: [
       {
         protocol: 'https',

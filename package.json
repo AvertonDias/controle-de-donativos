@@ -11,6 +11,7 @@
     "start": "next start",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
+    "cap:build": "node scripts/build-capacitor.mjs",
     "cap:sync": "cap sync android",
     "cap:open": "cap open android"
   },

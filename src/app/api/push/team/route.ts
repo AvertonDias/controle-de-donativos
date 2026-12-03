@@ -19,13 +19,59 @@ const INVALID_TOKEN_CODES = new Set([
   'messaging/invalid-registration-token',
 ]);
 
+const STATIC_ALLOWED_ORIGINS = new Set([
+  'https://localhost',
+  'http://localhost',
+  'capacitor://localhost',
+  'https://controle-de-donativos.vercel.app',
+]);
+
+function getCorsHeaders(req: NextRequest): Record<string, string> {
+  const origin = req.headers.get('origin');
+  const configuredOrigin = process.env.NEXT_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, '');
+  const vercelOrigin = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '';
+
+  let allowedOrigin = '';
+  if (
+    origin &&
+    (STATIC_ALLOWED_ORIGINS.has(origin) ||
+      (configuredOrigin && origin === configuredOrigin) ||
+      (vercelOrigin && origin === vercelOrigin))
+  ) {
+    allowedOrigin = origin;
+  }
+
+  if (!allowedOrigin) {
+    return { Vary: 'Origin' };
+  }
+
+  return {
+    'Access-Control-Allow-Origin': allowedOrigin,
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+}
+
+function jsonWithCors(req: NextRequest, body: unknown, status: number = 200) {
+  return NextResponse.json(body, {
+    status,
+    headers: getCorsHeaders(req),
+  });
+}
+
+export async function OPTIONS(req: NextRequest) {
+  return new NextResponse(null, {
+    status: 204,
+    headers: getCorsHeaders(req),
+  });
+}
+
 export async function POST(req: NextRequest) {
   const admin = await getAdminServices();
   if (!admin) {
-    return NextResponse.json(
-      { error: 'Servidor de push não configurado' },
-      { status: 503 }
-    );
+    return jsonWithCors(req, { error: 'Servidor de push não configurado' }, 503);
   }
 
   const authHeader = req.headers.get('authorization') || '';
@@ -34,7 +80,7 @@ export async function POST(req: NextRequest) {
     : '';
 
   if (!idToken) {
-    return NextResponse.json({ error: 'Não autenticado' }, { status: 401 });
+    return jsonWithCors(req, { error: 'Não autenticado' }, 401);
   }
 
   let callerUid: string;
@@ -42,22 +88,19 @@ export async function POST(req: NextRequest) {
     const decoded = await admin.auth.verifyIdToken(idToken);
     callerUid = decoded.uid;
   } catch {
-    return NextResponse.json({ error: 'Token inválido' }, { status: 401 });
+    return jsonWithCors(req, { error: 'Token inválido' }, 401);
   }
 
   let bodyRaw: unknown;
   try {
     bodyRaw = await req.json();
   } catch {
-    return NextResponse.json({ error: 'JSON inválido' }, { status: 400 });
+    return jsonWithCors(req, { error: 'JSON inválido' }, 400);
   }
 
   const parsed = TeamPushSchema.safeParse(bodyRaw);
   if (!parsed.success) {
-    return NextResponse.json(
-      { error: 'Dados inválidos' },
-      { status: 400 }
-    );
+    return jsonWithCors(req, { error: 'Dados inválidos' }, 400);
   }
 
   const { targetUserId, type, title, message, notifId, date } = parsed.data;
@@ -93,12 +136,12 @@ export async function POST(req: NextRequest) {
 
     const isSecretaryCaller = callerUid === targetUserId;
     if (!isSecretaryCaller && !isAuthorizedHelper) {
-      return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
+      return jsonWithCors(req, { error: 'Acesso negado' }, 403);
     }
 
     const recipientUid = isSecretaryCaller ? configuredHelperId : targetUserId;
     if (!recipientUid || recipientUid === callerUid) {
-      return NextResponse.json({ ok: true, sent: 0, reason: 'no_recipient' });
+      return jsonWithCors(req, { ok: true, sent: 0, reason: 'no_recipient' }, 200);
     }
 
     const tokensSnap = await admin.db
@@ -108,7 +151,7 @@ export async function POST(req: NextRequest) {
       .get();
 
     if (tokensSnap.empty) {
-      return NextResponse.json({ ok: true, sent: 0, reason: 'no_tokens' });
+      return jsonWithCors(req, { ok: true, sent: 0, reason: 'no_tokens' }, 200);
     }
 
     const tokenDocs: Array<{ token: string; ref: FirebaseFirestore.DocumentReference }> = [];
@@ -123,7 +166,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (tokenDocs.length === 0) {
-      return NextResponse.json({ ok: true, sent: 0, reason: 'no_tokens' });
+      return jsonWithCors(req, { ok: true, sent: 0, reason: 'no_tokens' }, 200);
     }
 
     const tag = notifId
@@ -161,16 +204,17 @@ export async function POST(req: NextRequest) {
       await Promise.all(staleDeletions);
     }
 
-    return NextResponse.json({
-      ok: true,
-      sent: multicastResponse.successCount,
-      failed: multicastResponse.failureCount,
-    });
+    return jsonWithCors(
+      req,
+      {
+        ok: true,
+        sent: multicastResponse.successCount,
+        failed: multicastResponse.failureCount,
+      },
+      200
+    );
   } catch (err) {
     console.error('Erro ao enviar Web Push da equipe:', err);
-    return NextResponse.json(
-      { error: 'Falha interna ao enviar notificação' },
-      { status: 500 }
-    );
+    return jsonWithCors(req, { error: 'Falha interna ao enviar notificação' }, 500);
   }
 }

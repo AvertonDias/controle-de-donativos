@@ -8,3 +8,5 @@ coverage/
 .DS_Store
 *.log
 tsconfig.tsbuildinfo
+out/
+.capacitor-api-backup/
