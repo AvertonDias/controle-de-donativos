@@ -490,7 +490,7 @@ export function buildElectronicTransfersReportPdf(
   doc.text(`RESUMO ANUAL • ${year}`, 18, 90);
 
   doc.setFontSize(10);
-  doc.text(`Meses com registro: ${registeredCount} de 12`, 18, 98);
+  doc.text(`Meses com registro: ${registeredCount} de ${annualRows.length || 12}`, 18, 98);
 
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(primaryColor[0], primaryColor[1], primaryColor[2]);

@@ -160,7 +160,9 @@ export default function LimitBalancePage() {
       const adj = localStorage.getItem("lb_adjustment_list");
       if (adj) setAdjustmentList(JSON.parse(adj));
 
-      setStartMonth(localStorage.getItem("lb_startMonth") || format(new Date(), "yyyy-MM"));
+      const now = new Date();
+      const prevMonth = subMonths(new Date(now.getFullYear(), now.getMonth(), 1), 1);
+      setStartMonth(localStorage.getItem("lb_startMonth") || format(prevMonth, "yyyy-MM"));
       setApprovedAmount(localStorage.getItem("lb_approvedAmount") || "");
       setApprovalDate(localStorage.getItem("lb_approvalDate") || format(new Date(), "yyyy-MM-dd"));
       setReferenceYear(localStorage.getItem("lb_referenceYear") || new Date().getFullYear().toString());
@@ -260,12 +262,12 @@ export default function LimitBalancePage() {
   ]);
 
 
-  // Sempre os últimos 12 meses reais terminando no mês atual (incluindo o mês atual)
+  // Sempre os últimos 12 meses fechados terminando no mês anterior (nunca o mês atual)
   const months = React.useMemo(() => {
     const now = new Date();
-    // 11 meses atrás até o mês atual (totalizando 12 meses consecutivos)
+    const lastClosedMonth = subMonths(new Date(now.getFullYear(), now.getMonth(), 1), 1);
     return Array.from({ length: 12 }, (_, i) => {
-      const d = subMonths(now, 11 - i);
+      const d = subMonths(lastClosedMonth, 11 - i);
       return {
         key: format(d, "yyyy-MM"),
         label: format(d, "MMM/yy", { locale: ptBR }),
@@ -615,12 +617,12 @@ export default function LimitBalancePage() {
                       </CardTitle>
                       {months.length > 0 && (
                         <span className="text-[11px] font-bold text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-full capitalize">
-                          {months[0].label} a {months[11].label} (Atual)
+                          {months[0].label} a {months[11].label}
                         </span>
                       )}
                     </div>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Mostrando automaticamente os últimos 12 meses reais até o mês atual ({months[11]?.label}), totalizando 12 meses.
+                      Mostrando automaticamente os últimos 12 meses fechados até o mês anterior ({months[11]?.label}), totalizando 12 meses.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">

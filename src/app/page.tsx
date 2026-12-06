@@ -25,7 +25,6 @@ import {
 import { useJwDonate } from "@/lib/jw-donate-store";
 import { JwDonateCard } from "@/components/ledger/jw-donate-card";
 import { TermsModal } from "@/components/terms-modal";
-import { WhatsNewModal } from "@/components/whats-new-modal";
 import { checkAndTriggerRecentReceiptReminders, requestNotificationPermission } from "@/lib/notification-service";
 import { registerDevicePushToken } from "@/lib/fcm-client";
 import { NotificationPermissionBanner } from "@/components/notification-permission-banner";
@@ -575,7 +574,6 @@ export default function Home() {
       />
       
       <TermsModal userId={user.uid} />
-      <WhatsNewModal userId={user?.uid} />
 
       <DashboardTour open={isTourOpen} onOpenChange={setIsTourOpen} />
 

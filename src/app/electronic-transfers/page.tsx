@@ -49,8 +49,13 @@ import {
   TableRow,
   TableFooter,
 } from "@/components/ui/table";
-import { format } from "date-fns";
+import { format, subMonths } from "date-fns";
 import { ptBR } from "date-fns/locale";
+
+function getLastClosedMonth(): Date {
+  const now = new Date();
+  return subMonths(new Date(now.getFullYear(), now.getMonth(), 1), 1);
+}
 
 interface AnnualTransferRow {
   docId: string;
@@ -80,7 +85,8 @@ export default function ElectronicTransfersPage() {
 
   const { settings, loading: settingsLoading } = useUserSettings(targetUserId);
 
-  const [selectedMonth, setSelectedMonth] = React.useState<Date>(() => new Date());
+  const lastClosedMonth = React.useMemo(() => getLastClosedMonth(), []);
+  const [selectedMonth, setSelectedMonth] = React.useState<Date>(() => getLastClosedMonth());
   const [mounted, setMounted] = React.useState(false);
 
   const {
@@ -93,7 +99,7 @@ export default function ElectronicTransfersPage() {
 
   // Modal de Lançamento / Edição Mensal
   const [isModalOpen, setIsModalOpen] = React.useState(false);
-  const [modalTargetDate, setModalTargetDate] = React.useState<Date>(() => new Date());
+  const [modalTargetDate, setModalTargetDate] = React.useState<Date>(() => getLastClosedMonth());
   const [amountInput, setAmountInput] = React.useState("");
   const [notesInput, setNotesInput] = React.useState("");
 
@@ -136,6 +142,7 @@ export default function ElectronicTransfersPage() {
       const monthStr = m.toString().padStart(2, "0");
       const docId = `${currentYear}-${monthStr}`;
       const dateObj = new Date(currentYear, m - 1, 1);
+      if (dateObj.getTime() > lastClosedMonth.getTime()) continue;
       const found = docsMap.get(docId);
 
       rows.push({
@@ -148,7 +155,7 @@ export default function ElectronicTransfersPage() {
       });
     }
     return rows;
-  }, [allDocs, currentYear]);
+  }, [allDocs, currentYear, lastClosedMonth]);
 
   const annualAccumulated = React.useMemo(() => {
     return annualRows.reduce((acc, r) => acc + r.monthlyAmount, 0);
@@ -289,7 +296,7 @@ export default function ElectronicTransfersPage() {
             </p>
           </div>
 
-          <MonthSelector currentDate={selectedMonth} onChange={setSelectedMonth} />
+          <MonthSelector currentDate={selectedMonth} onChange={setSelectedMonth} maxDate={lastClosedMonth} />
         </div>
 
         {/* Card Principal Consolidado do Mês */}
@@ -419,7 +426,7 @@ export default function ElectronicTransfersPage() {
                     <span>Acumulado em {currentYear}</span>
                   </span>
                   <span className="text-[11px] font-medium text-muted-foreground">
-                    {registeredMonthsCount} de 12 meses com valor
+                    {registeredMonthsCount} de {annualRows.length} meses com valor
                   </span>
                 </div>
 

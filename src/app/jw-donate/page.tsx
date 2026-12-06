@@ -34,8 +34,13 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { format } from "date-fns";
+import { format, subMonths } from "date-fns";
 import { ptBR } from "date-fns/locale";
+
+function getLastClosedMonth(): Date {
+  const now = new Date();
+  return subMonths(new Date(now.getFullYear(), now.getMonth(), 1), 1);
+}
 
 interface JwMonthRow {
   monthStr: string;
@@ -66,7 +71,8 @@ export default function JwDonatePage() {
   const { settings, loading: settingsLoading } = useUserSettings(targetUserId);
 
   const { toast } = useToast();
-  const [selectedMonth, setSelectedMonth] = React.useState<Date>(() => new Date());
+  const lastClosedMonth = React.useMemo(() => getLastClosedMonth(), []);
+  const [selectedMonth, setSelectedMonth] = React.useState<Date>(() => getLastClosedMonth());
   const [mounted, setMounted] = React.useState(false);
   const [annualRows, setAnnualRows] = React.useState<JwMonthRow[]>([]);
   const [loadingAnnual, setLoadingAnnual] = React.useState(true);
@@ -126,6 +132,7 @@ export default function JwDonatePage() {
           const monthStr = m.toString().padStart(2, '0');
           const monthDocId = `${currentYear}-${monthStr}`;
           const dateObj = new Date(currentYear, m - 1, 1);
+          if (dateObj.getTime() > lastClosedMonth.getTime()) continue;
 
           const prev = calculatePreviousBalanceForMonth(monthDocId, allDocsList, configData);
           const monthData = allDocsMap[monthDocId];
@@ -156,7 +163,7 @@ export default function JwDonatePage() {
     };
 
     fetchAnnualJwData();
-  }, [targetUserId, firestore, currentYear, jwData]);
+  }, [targetUserId, firestore, currentYear, jwData, lastClosedMonth]);
 
   const rawCongregation = settings?.congregationName?.trim();
   const congregationNameDisplay = rawCongregation
@@ -234,7 +241,7 @@ export default function JwDonatePage() {
             </p>
           </div>
 
-          <MonthSelector currentDate={selectedMonth} onChange={setSelectedMonth} />
+          <MonthSelector currentDate={selectedMonth} onChange={setSelectedMonth} maxDate={lastClosedMonth} />
         </div>
 
         {/* Seção de Configuração de Saldo Inicial (Visível apenas para o Secretário no topo, antes de configurar) */}
@@ -296,7 +303,7 @@ export default function JwDonatePage() {
                   <span>Histórico do Ano {currentYear} • donate.jw.org</span>
                 </CardTitle>
                 <CardDescription className="text-xs">
-                  Resumo dos 12 meses de {currentYear} para conferência rápida
+                  Resumo dos meses fechados de {currentYear} para conferência rápida
                 </CardDescription>
               </div>
             </div>
