@@ -4,7 +4,7 @@
 import * as React from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { signOut } from "firebase/auth";
-import { useAuth, useUser } from "@/firebase";
+import { useAuth, useUser, useFirestore, useFirebaseApp } from "@/firebase";
 import { 
   LayoutDashboard, 
   TrendingUp, 
@@ -45,11 +45,14 @@ import { SidebarJwDonateSection } from "./sidebar-jw-donate";
 import { useTeamMembership, getStoredLinkedSecretary, getPendingInvite } from "@/lib/team-store";
 import { useUserSettings } from "@/lib/settings-store";
 import { getStoredRole } from "@/lib/role-store";
+import { unregisterDevicePushToken } from "@/lib/fcm-client";
 
 export function AppSidebar() {
   const router = useRouter();
   const pathname = usePathname();
   const auth = useAuth();
+  const firestore = useFirestore();
+  const firebaseApp = useFirebaseApp();
   const { user } = useUser();
   const { isHelper, effectiveUserId, loading: teamLoading } = useTeamMembership(user?.uid);
   const { settings } = useUserSettings(effectiveUserId || user?.uid);
@@ -79,6 +82,7 @@ export function AppSidebar() {
       return;
     }
     
+    await unregisterDevicePushToken(firebaseApp, firestore, user?.uid).catch(() => {});
     await signOut(auth);
     setOpenMobile(false);
     router.push("/login");
@@ -114,6 +118,7 @@ export function AppSidebar() {
     }
 
     if (pendingUrl === "/login-after-logout") {
+      await unregisterDevicePushToken(firebaseApp, firestore, user?.uid).catch(() => {});
       await signOut(auth);
       router.push("/login");
     } else {

@@ -1,10 +1,34 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import { LocalNotifications, Channel } from '@capacitor/local-notifications';
+import { PushNotifications, type Token, type PushNotificationSchema, type ActionPerformed } from '@capacitor/push-notifications';
 import { App } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { SplashScreen } from '@capacitor/splash-screen';
 
 export const ANDROID_RECEIPT_CHANNEL_ID = 'donativos-lembretes-reuniao';
+export const ANDROID_TEAM_CHANNEL_ID = 'donativos-equipe';
+
+let nativeInitialized = false;
+let pushListenersInitialized = false;
+let latestNativeToken: string | null = null;
+
+type NativePushTokenHandler = (token: string) => void;
+type NativePushErrorHandler = (error: unknown) => void;
+type NativePushForegroundHandler = (notification: PushNotificationSchema) => void;
+
+let currentTokenHandler: NativePushTokenHandler | null = null;
+let currentErrorHandler: NativePushErrorHandler | null = null;
+let currentForegroundHandler: NativePushForegroundHandler | null = null;
+
+/**
+ * Garante que a URL aberta por um toque em notificação seja sempre uma rota interna segura.
+ */
+export function sanitizeNotificationUrl(raw?: unknown): string {
+  if (typeof raw !== 'string') return '/';
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return '/';
+  return trimmed;
+}
 
 /**
  * Retorna se o app está rodando dentro do contêiner nativo (Android ou iOS)
@@ -21,74 +45,202 @@ export function getAppPlatform(): string {
   return Capacitor.getPlatform();
 }
 
+function navigateFromNotification(rawUrl?: unknown) {
+  if (typeof window === 'undefined') return;
+  const safeUrl = sanitizeNotificationUrl(rawUrl);
+  if (window.location.pathname + window.location.search === safeUrl) return;
+  window.location.assign(safeUrl);
+}
+
+/**
+ * Inicializa os canais de notificação nativos (Local + Push FCM) no Android 8.0+.
+ */
+async function ensureAndroidNotificationChannels(): Promise<void> {
+  const receiptChannel: Channel = {
+    id: ANDROID_RECEIPT_CHANNEL_ID,
+    name: 'Lembretes de Recibos de Reunião',
+    description: 'Avisos no dia seguinte à reunião quando houver recibos pendentes',
+    importance: 5,
+    visibility: 1,
+    vibration: true,
+    lights: true,
+    lightColor: '#2563EB',
+  };
+
+  const teamChannel: Channel = {
+    id: ANDROID_TEAM_CHANNEL_ID,
+    name: 'Atualizações da Equipe',
+    description: 'Avisos de novos lançamentos e confirmações entre Secretário e Servo de Contas',
+    importance: 5,
+    visibility: 1,
+    vibration: true,
+    lights: true,
+    lightColor: '#2563EB',
+  };
+
+  await LocalNotifications.createChannel(receiptChannel).catch((err) => {
+    console.warn('Aviso ao criar canal de lembretes (LocalNotifications):', err);
+  });
+  await LocalNotifications.createChannel(teamChannel).catch((err) => {
+    console.warn('Aviso ao criar canal da equipe (LocalNotifications):', err);
+  });
+
+  await PushNotifications.createChannel(receiptChannel).catch((err) => {
+    console.warn('Aviso ao criar canal de lembretes (PushNotifications):', err);
+  });
+  await PushNotifications.createChannel(teamChannel).catch((err) => {
+    console.warn('Aviso ao criar canal da equipe (PushNotifications):', err);
+  });
+}
+
 /**
  * Inicializa os recursos nativos do Android/Capacitor:
- * - Canal de Notificação de alta prioridade com som e vibração
+ * - Canais de Notificação de alta prioridade (lembretes e equipe)
  * - Barra de status com as cores do app
  * - Tratamento do botão Voltar nativo do Android
- * - Listener para clique em notificações
+ * - Listeners para toque em notificações locais e push remotas (FCM)
  */
 export async function initializeNativeAndroidFeatures(): Promise<void> {
-  if (!isNativeApp()) return;
+  if (!isNativeApp() || nativeInitialized) return;
+  nativeInitialized = true;
 
   try {
-    // 1. Esconder Splash Screen após carregamento
     await SplashScreen.hide().catch(() => {});
 
-    // 2. Configurar Barra de Status Nativa do Android
     await StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
     await StatusBar.setBackgroundColor({ color: '#1E40AF' }).catch(() => {});
 
-    // 3. Criar Canal de Notificação no Android 8.0+
-    const channel: Channel = {
-      id: ANDROID_RECEIPT_CHANNEL_ID,
-      name: 'Lembretes de Recibos de Reunião',
-      description: 'Notificações de lembrete no dia seguinte à reunião se houver recibos pendentes',
-      importance: 5, // High / Max notification importance
-      visibility: 1, // Public notification on lock screen
-      sound: 'beep.wav',
-      vibration: true,
-      lights: true,
-      lightColor: '#2563EB',
-    };
-    await LocalNotifications.createChannel(channel).catch((err) => {
-      console.warn('Erro ao registrar canal de notificação nativo:', err);
-    });
+    await ensureAndroidNotificationChannels();
 
-    // 4. Configurar clique na notificação nativa
     await LocalNotifications.addListener('localNotificationActionPerformed', (action) => {
-      console.log('Notificação nativa clicada:', action);
-      if (typeof window !== 'undefined') {
-        window.location.href = '/';
-      }
+      const targetUrl = action?.notification?.extra?.url;
+      navigateFromNotification(targetUrl);
     }).catch(() => {});
 
-    // 5. Botão Voltar nativo do Android
+    await ensureNativePushListeners();
+
     await App.addListener('backButton', ({ canGoBack }) => {
       if (canGoBack && window.history.length > 1) {
         window.history.back();
       } else {
-        // Se já estiver na tela inicial, minimiza ou fecha o app
         App.exitApp();
       }
     }).catch(() => {});
-
   } catch (error) {
+    nativeInitialized = false;
     console.warn('Erro ao inicializar recursos nativos do Capacitor:', error);
   }
 }
 
 /**
+ * Garante listeners únicos do @capacitor/push-notifications para token, erro e toque.
+ */
+export async function ensureNativePushListeners(handlers?: {
+  onToken?: NativePushTokenHandler;
+  onError?: NativePushErrorHandler;
+  onForegroundNotification?: NativePushForegroundHandler;
+}): Promise<void> {
+  if (!isNativeApp()) return;
+
+  if (handlers?.onToken) currentTokenHandler = handlers.onToken;
+  if (handlers?.onError) currentErrorHandler = handlers.onError;
+  if (handlers?.onForegroundNotification) currentForegroundHandler = handlers.onForegroundNotification;
+
+  if (pushListenersInitialized) return;
+  pushListenersInitialized = true;
+
+  const attached: PluginListenerHandle[] = [];
+  try {
+    attached.push(
+      await PushNotifications.addListener('registration', (token: Token) => {
+        if (token?.value) {
+          latestNativeToken = token.value;
+          currentTokenHandler?.(token.value);
+        }
+      })
+    );
+
+    attached.push(
+      await PushNotifications.addListener('registrationError', (err) => {
+        console.warn('Aviso ao registrar push nativo (confira google-services.json):', err);
+        currentErrorHandler?.(err);
+      })
+    );
+
+    attached.push(
+      await PushNotifications.addListener('pushNotificationReceived', (notification) => {
+        currentForegroundHandler?.(notification);
+      })
+    );
+
+    attached.push(
+      await PushNotifications.addListener('pushNotificationActionPerformed', (action: ActionPerformed) => {
+        const data = action?.notification?.data as Record<string, unknown> | undefined;
+        navigateFromNotification(data?.url);
+      })
+    );
+  } catch (err) {
+    pushListenersInitialized = false;
+    attached.forEach((h) => {
+      h.remove().catch(() => {});
+    });
+    console.warn('Aviso ao configurar listeners de push nativo:', err);
+  }
+}
+
+export function getLatestNativePushToken(): string | null {
+  return latestNativeToken;
+}
+
+/**
  * Solicita permissão nativa de notificação no Android 13+ (POST_NOTIFICATIONS)
+ * para push remoto (FCM) e notificações locais.
  */
 export async function requestNativeNotificationPermission(): Promise<boolean> {
   if (!isNativeApp()) return false;
   try {
-    const status = await LocalNotifications.requestPermissions();
-    return status.display === 'granted';
+    let pushGranted = false;
+    try {
+      const pushStatus = await PushNotifications.requestPermissions();
+      pushGranted = pushStatus.receive === 'granted';
+    } catch {
+      pushGranted = false;
+    }
+
+    let localGranted = false;
+    try {
+      const localStatus = await LocalNotifications.requestPermissions();
+      localGranted = localStatus.display === 'granted';
+    } catch {
+      localGranted = false;
+    }
+
+    return pushGranted || localGranted;
   } catch (error) {
     console.error('Erro ao pedir permissão nativa:', error);
     return false;
+  }
+}
+
+/**
+ * Verifica o estado real da permissão nativa de notificação.
+ */
+export async function getNativeNotificationPermissionState(): Promise<'granted' | 'denied' | 'default'> {
+  if (!isNativeApp()) return 'denied';
+  try {
+    const pushStatus = await PushNotifications.checkPermissions();
+    if (pushStatus.receive === 'granted') return 'granted';
+    if (pushStatus.receive === 'denied') return 'denied';
+    return 'default';
+  } catch {
+    try {
+      const localStatus = await LocalNotifications.checkPermissions();
+      if (localStatus.display === 'granted') return 'granted';
+      if (localStatus.display === 'denied') return 'denied';
+      return 'default';
+    } catch {
+      return 'default';
+    }
   }
 }
 
@@ -97,10 +249,23 @@ export async function requestNativeNotificationPermission(): Promise<boolean> {
  */
 export async function checkNativeNotificationPermission(): Promise<boolean> {
   if (!isNativeApp()) return false;
+  const state = await getNativeNotificationPermissionState();
+  return state === 'granted';
+}
+
+/**
+ * Dispara o registro do aparelho no FCM nativo via Capacitor.
+ */
+export async function triggerNativePushRegistration(): Promise<boolean> {
+  if (!isNativeApp()) return false;
   try {
-    const status = await LocalNotifications.checkPermissions();
-    return status.display === 'granted';
-  } catch {
+    const hasPerm = await checkNativeNotificationPermission();
+    if (!hasPerm) return false;
+    await ensureNativePushListeners();
+    await PushNotifications.register();
+    return true;
+  } catch (err) {
+    console.warn('Aviso ao chamar PushNotifications.register():', err);
     return false;
   }
 }
@@ -138,11 +303,13 @@ export async function scheduleNativeNotification({
           id,
           title,
           body,
-          channelId: ANDROID_RECEIPT_CHANNEL_ID,
+          channelId: extra?.source === 'team' ? ANDROID_TEAM_CHANNEL_ID : ANDROID_RECEIPT_CHANNEL_ID,
           schedule: scheduleObj,
-          smallIcon: 'ic_stat_icon_config_sample',
           iconColor: '#2563EB',
-          extra,
+          extra: {
+            url: '/',
+            ...extra,
+          },
           autoCancel: true
         }
       ]
@@ -165,4 +332,3 @@ export async function cancelNativeNotification(id: number): Promise<void> {
     // Ignora caso a notificação não exista ou já tenha sido entregue
   }
 }
-

@@ -1,14 +1,10 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminServices } from '@/lib/firebase-admin';
+import { sendFcmMulticastSplit, type StoredTokenDoc } from '@/lib/push-sender';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-const INVALID_TOKEN_CODES = new Set([
-  'messaging/registration-token-not-registered',
-  'messaging/invalid-registration-token',
-]);
 
 interface SaoPauloNow {
   year: number;
@@ -86,15 +82,14 @@ async function handleCron(req: NextRequest) {
       return NextResponse.json({ ok: true, usersChecked: 0, notificationsSent: 0 });
     }
 
-    const tokensByUser = new Map<
-      string,
-      Array<{ token: string; ref: FirebaseFirestore.DocumentReference }>
-    >();
+    const tokensByUser = new Map<string, StoredTokenDoc[]>();
     const seenTokenPerUser = new Map<string, Set<string>>();
 
     tokenGroupSnap.forEach((docSnap) => {
       const parentUserId = docSnap.ref.parent.parent?.id;
-      const tokenVal = docSnap.data()?.token;
+      const data = docSnap.data();
+      const tokenVal = data?.token;
+      const platformVal = typeof data?.platform === 'string' ? data.platform : 'web';
       if (!parentUserId || typeof tokenVal !== 'string' || !tokenVal) return;
 
       if (!tokensByUser.has(parentUserId)) {
@@ -104,7 +99,7 @@ async function handleCron(req: NextRequest) {
       const userSeen = seenTokenPerUser.get(parentUserId)!;
       if (!userSeen.has(tokenVal)) {
         userSeen.add(tokenVal);
-        tokensByUser.get(parentUserId)!.push({ token: tokenVal, ref: docSnap.ref });
+        tokensByUser.get(parentUserId)!.push({ token: tokenVal, platform: platformVal, ref: docSnap.ref });
       }
     });
 
@@ -271,35 +266,16 @@ async function handleCron(req: NextRequest) {
             offset === 1 ? `ontem (${formattedDate})` : `dia ${formattedDate}`
           }. Por favor, verifique o Controle de Donativos.`;
 
-          const multicastRes = await admin.messaging.sendEachForMulticast({
-            tokens: tokenDocs.map((t) => t.token),
-            data: {
-              title,
-              body,
-              url: '/',
-              tag: `meeting-${dateStr}`,
-              source: 'cron',
-            },
-            webpush: {
-              headers: {
-                Urgency: 'high',
-                TTL: '86400',
-              },
-              fcmOptions: {
-                link: '/',
-              },
-            },
+          const multicastRes = await sendFcmMulticastSplit({
+            messaging: admin.messaging,
+            tokenDocs,
+            title,
+            body,
+            url: '/',
+            tag: `meeting-${dateStr}`,
+            source: 'cron',
+            androidChannelId: 'donativos-lembretes-reuniao',
           });
-
-          const staleDeletions: Promise<unknown>[] = [];
-          multicastRes.responses.forEach((resp, idx) => {
-            if (!resp.success && resp.error?.code && INVALID_TOKEN_CODES.has(resp.error.code)) {
-              staleDeletions.push(tokenDocs[idx].ref.delete().catch(() => {}));
-            }
-          });
-          if (staleDeletions.length > 0) {
-            await Promise.all(staleDeletions);
-          }
 
           if (multicastRes.successCount > 0) {
             notificationsSent += multicastRes.successCount;

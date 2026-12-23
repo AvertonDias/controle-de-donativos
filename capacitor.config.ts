@@ -9,10 +9,11 @@ const config: CapacitorConfig = {
     cleartext: true
   },
   plugins: {
+    PushNotifications: {
+      presentationOptions: ['badge', 'sound', 'alert']
+    },
     LocalNotifications: {
-      smallIcon: 'ic_stat_icon_config_sample',
-      iconColor: '#2563EB',
-      sound: 'beep.wav'
+      iconColor: '#2563EB'
     },
     SplashScreen: {
       launchShowDuration: 1500,

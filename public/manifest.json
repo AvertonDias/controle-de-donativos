@@ -1,8 +1,10 @@
 {
+  "id": "/",
   "name": "Controle de Donativos",
   "short_name": "Controle de Donativos",
   "description": "Gestão Financeira Consolidada para Congregações",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
   "theme_color": "#4A3AFF",

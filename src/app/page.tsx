@@ -25,7 +25,7 @@ import {
 import { useJwDonate } from "@/lib/jw-donate-store";
 import { JwDonateCard } from "@/components/ledger/jw-donate-card";
 import { TermsModal } from "@/components/terms-modal";
-import { checkAndTriggerRecentReceiptReminders, requestNotificationPermission } from "@/lib/notification-service";
+import { checkAndTriggerRecentReceiptReminders, getNotificationPermissionStatusAsync } from "@/lib/notification-service";
 import { registerDevicePushToken } from "@/lib/fcm-client";
 import { NotificationPermissionBanner } from "@/components/notification-permission-banner";
 import { DashboardTour, QuickTourButton } from "@/components/dashboard-tour";
@@ -181,15 +181,17 @@ export default function Home() {
 
   React.useEffect(() => {
     setMounted(true);
-    // Solicita permissão de notificações imediatamente ao carregar o app
-    requestNotificationPermission()
+    // Não solicita permissão automaticamente sem gesto do usuário (exibido via banner/Configurações).
+    // Apenas sincroniza o token FCM silenciosamente se a permissão já estiver concedida.
+    if (!user?.uid || !firestore) return;
+    getNotificationPermissionStatusAsync()
       .then((perm) => {
-        if (perm === 'granted' && user?.uid && firebaseApp && firestore) {
+        if (perm === 'granted') {
           return registerDevicePushToken(firebaseApp, firestore, user.uid);
         }
       })
       .catch(() => {
-        // Ignora falha de permissão/registro de push para não quebrar a tela inicial
+        // Ignora falha de leitura/registro de push para não quebrar a tela inicial
       });
   }, [user?.uid, firebaseApp, firestore]);
 

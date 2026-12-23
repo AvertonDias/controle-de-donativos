@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useFirebaseApp, useFirestore, useUser } from "@/firebase";
 import { useToast } from "@/hooks/use-toast";
 import {
-  getNotificationPermissionStatus,
+  getNotificationPermissionStatusAsync,
   requestNotificationPermission,
 } from "@/lib/notification-service";
 import { registerDevicePushToken } from "@/lib/fcm-client";
@@ -25,13 +25,20 @@ export function NotificationPermissionBanner() {
   const [requesting, setRequesting] = React.useState<boolean>(false);
 
   React.useEffect(() => {
-    if (typeof window === "undefined" || isNativeApp()) {
+    if (typeof window === "undefined") {
       setPermission("unsupported");
       return;
     }
 
+    let cancelled = false;
     const syncPermission = () => {
-      setPermission(getNotificationPermissionStatus());
+      getNotificationPermissionStatusAsync()
+        .then((status) => {
+          if (!cancelled) setPermission(status);
+        })
+        .catch(() => {
+          if (!cancelled) setPermission("unsupported");
+        });
     };
 
     syncPermission();
@@ -46,7 +53,7 @@ export function NotificationPermissionBanner() {
     window.addEventListener("focus", syncPermission);
 
     let permStatusObj: PermissionStatus | null = null;
-    if (navigator.permissions?.query) {
+    if (!isNativeApp() && navigator.permissions?.query) {
       navigator.permissions
         .query({ name: "notifications" as PermissionName })
         .then((status) => {
@@ -57,6 +64,7 @@ export function NotificationPermissionBanner() {
     }
 
     return () => {
+      cancelled = true;
       window.removeEventListener("focus", syncPermission);
       if (permStatusObj) {
         permStatusObj.onchange = null;
@@ -75,18 +83,26 @@ export function NotificationPermissionBanner() {
       setPermission(result);
 
       if (result === "granted") {
-        if (user?.uid && firebaseApp && firestore) {
-          await registerDevicePushToken(firebaseApp, firestore, user.uid, true);
+        let tokenRegistered = false;
+        if (user?.uid && firestore) {
+          const token = await registerDevicePushToken(firebaseApp, firestore, user.uid, true);
+          tokenRegistered = Boolean(token);
         }
         toast({
-          title: "Notificações ativadas!",
-          description: "Você receberá os avisos neste aparelho mesmo com o aplicativo fechado.",
+          title: tokenRegistered ? "Notificações ativadas!" : "Permissão concedida",
+          description: tokenRegistered
+            ? "Você receberá os avisos neste aparelho mesmo com o aplicativo fechado."
+            : isNativeApp()
+            ? "Permissão liberada neste aparelho. Para avisos com o app fechado no Android, confirme se o arquivo google-services.json foi configurado no build."
+            : "Permissão liberada no navegador, mas não foi possível registrar o token push agora. Verifique em Configurações.",
         });
       } else if (result === "denied") {
         toast({
           variant: "destructive",
           title: "Notificações bloqueadas",
-          description: "Você pode liberar as notificações depois nas configurações do seu navegador.",
+          description: isNativeApp()
+            ? "Você pode liberar as notificações depois nas configurações do Android."
+            : "Você pode liberar as notificações depois nas configurações do seu navegador.",
         });
       }
     } finally {

@@ -57,7 +57,7 @@ import {
   cancelTransferInvite,
 } from "@/lib/transfer-store";
 import { 
-  getNotificationPermissionStatus, 
+  getNotificationPermissionStatusAsync, 
   requestNotificationPermission, 
   sendReceiptNotification 
 } from "@/lib/notification-service";
@@ -132,7 +132,9 @@ export default function SettingsPage() {
     if (!userLoading && !user) {
       router.push("/login");
     }
-    setPermissionStatus(getNotificationPermissionStatus());
+    getNotificationPermissionStatusAsync()
+      .then((status) => setPermissionStatus(status))
+      .catch(() => {});
   }, [user, userLoading, router]);
 
   // Ajudantes não podem acessar as configurações da congregação
@@ -253,40 +255,46 @@ export default function SettingsPage() {
       const res = await requestNotificationPermission();
       setPermissionStatus(res);
       if (res === 'granted') {
-        await registerDevicePushToken(firebaseApp, firestore, user?.uid, true);
+        const token = await registerDevicePushToken(firebaseApp, firestore, user?.uid, true);
         toast({
-          title: "Notificações Ativadas!",
-          description: "Você receberá lembretes automáticos dos recibos no horário configurado no dia seguinte ao lançamento.",
+          title: token ? "Notificações Ativadas!" : "Permissão Concedida",
+          description: token
+            ? "Você receberá lembretes automáticos e avisos da equipe mesmo com o aplicativo fechado."
+            : "Permissão liberada, mas não foi possível registrar o push remoto neste aparelho agora (confira VAPID no PWA ou google-services.json no APK).",
         });
       } else if (res === 'denied') {
         toast({
           variant: "destructive",
-          title: "Permissão Bloqueada no Navegador",
-          description: "Ativamos os lembretes no app, mas por favor autorize notificações nas configurações do seu navegador.",
+          title: "Permissão Bloqueada",
+          description: "Ativamos os lembretes no app, mas por favor autorize notificações nas configurações do aparelho ou navegador.",
         });
       }
     }
   };
 
   const handleTestNotification = async () => {
-    let status = getNotificationPermissionStatus();
+    let status = await getNotificationPermissionStatusAsync();
     if (status !== 'granted') {
       status = await requestNotificationPermission();
       setPermissionStatus(status);
     }
     
     if (status === 'granted') {
-      await registerDevicePushToken(firebaseApp, firestore, user?.uid, true);
+      const token = await registerDevicePushToken(firebaseApp, firestore, user?.uid, true);
       const timeStr = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
       const success = await sendReceiptNotification(
         "🔔 Lembrete de Teste - Controle de Donativos",
-        `As notificações push estão ativas e funcionando! (${timeStr})`,
+        token
+          ? `As notificações push estão ativas e funcionando! (${timeStr})`
+          : `Notificação local de teste funcionando! Push em segundo plano ainda não registrado. (${timeStr})`,
         `test-notification-${Date.now()}`
       );
       if (success) {
         toast({
-          title: "Notificação de Teste Enviada!",
-          description: "Confira a notificação com a logo do app na central de notificações do seu sistema.",
+          title: token ? "Notificação de Teste Enviada!" : "Notificação Local Enviada",
+          description: token
+            ? "Este aparelho está registrado para receber notificações mesmo com o app fechado."
+            : "A notificação local funcionou, mas o token de push remoto não foi registrado (confira VAPID no PWA ou google-services.json no APK).",
         });
       } else {
         toast({

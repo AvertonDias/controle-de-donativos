@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { getAdminServices } from '@/lib/firebase-admin';
+import { sendFcmMulticastSplit, type StoredTokenDoc } from '@/lib/push-sender';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -13,11 +14,6 @@ const TeamPushSchema = z.object({
   notifId: z.string().max(128).optional(),
   date: z.string().max(32).optional(),
 });
-
-const INVALID_TOKEN_CODES = new Set([
-  'messaging/registration-token-not-registered',
-  'messaging/invalid-registration-token',
-]);
 
 const STATIC_ALLOWED_ORIGINS = new Set([
   'https://localhost',
@@ -167,14 +163,16 @@ export async function POST(req: NextRequest) {
       return jsonWithCors(req, { ok: true, sent: 0, reason: 'no_tokens' }, 200);
     }
 
-    const tokenDocs: Array<{ token: string; ref: FirebaseFirestore.DocumentReference }> = [];
+    const tokenDocs: StoredTokenDoc[] = [];
     const seenTokens = new Set<string>();
 
     tokensSnap.forEach((docSnap) => {
-      const tokenVal = docSnap.data()?.token;
+      const data = docSnap.data();
+      const tokenVal = data?.token;
+      const platformVal = typeof data?.platform === 'string' ? data.platform : 'web';
       if (typeof tokenVal === 'string' && tokenVal.length > 0 && !seenTokens.has(tokenVal)) {
         seenTokens.add(tokenVal);
-        tokenDocs.push({ token: tokenVal, ref: docSnap.ref });
+        tokenDocs.push({ token: tokenVal, platform: platformVal, ref: docSnap.ref });
       }
     });
 
@@ -186,36 +184,16 @@ export async function POST(req: NextRequest) {
       ? `team-${notifId}`
       : `team-${type}-${date || Date.now()}`;
 
-    const multicastResponse = await admin.messaging.sendEachForMulticast({
-      tokens: tokenDocs.map((item) => item.token),
-      data: {
-        title,
-        body: message,
-        url: '/',
-        tag,
-        source: 'team',
-      },
-      webpush: {
-        headers: {
-          Urgency: 'high',
-          TTL: '86400',
-        },
-        fcmOptions: {
-          link: '/',
-        },
-      },
+    const multicastResponse = await sendFcmMulticastSplit({
+      messaging: admin.messaging,
+      tokenDocs,
+      title,
+      body: message,
+      url: '/',
+      tag,
+      source: 'team',
+      androidChannelId: 'donativos-equipe',
     });
-
-    const staleDeletions: Promise<unknown>[] = [];
-    multicastResponse.responses.forEach((resp, idx) => {
-      if (!resp.success && resp.error?.code && INVALID_TOKEN_CODES.has(resp.error.code)) {
-        staleDeletions.push(tokenDocs[idx].ref.delete().catch(() => {}));
-      }
-    });
-
-    if (staleDeletions.length > 0) {
-      await Promise.all(staleDeletions);
-    }
 
     return jsonWithCors(
       req,
@@ -223,6 +201,7 @@ export async function POST(req: NextRequest) {
         ok: true,
         sent: multicastResponse.successCount,
         failed: multicastResponse.failureCount,
+        staleRemoved: multicastResponse.staleRemoved,
       },
       200
     );
