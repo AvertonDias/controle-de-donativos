@@ -71,6 +71,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { AppVersionLabel } from "@/components/app-version-label";
+import {
+  ExactAlarmPromptDialog,
+  useExactAlarmPrompt,
+} from "@/components/exact-alarm-prompt";
 
 const DAYS_OF_WEEK = [
   { id: 0, label: "Domingo" },
@@ -94,6 +98,14 @@ export default function SettingsPage() {
   const { settings, updateSettings, loading: settingsLoading } = useUserSettings(targetUserId);
   const { isMobile, openMobile, open } = useSidebar();
   const { toast } = useToast();
+  const {
+    exactAlarmStatus,
+    dialogOpen: exactAlarmDialogOpen,
+    setDialogOpen: setExactAlarmDialogOpen,
+    checkAndPromptIfNeeded,
+    handleDismiss: handleDismissExactAlarm,
+    handleContinue: handleContinueExactAlarm,
+  } = useExactAlarmPrompt();
   
   const [selectedDays, setSelectedDays] = React.useState<number[]>([]);
   const [secretaryName, setSecretaryName] = React.useState("");
@@ -257,6 +269,7 @@ export default function SettingsPage() {
             ? "Você receberá lembretes automáticos e avisos da equipe mesmo com o aplicativo fechado."
             : "Permissão liberada, mas não foi possível registrar o push remoto neste aparelho agora (confira VAPID no PWA ou google-services.json no APK).",
         });
+        await checkAndPromptIfNeeded();
       } else if (res === 'denied') {
         toast({
           variant: "destructive",
@@ -269,9 +282,11 @@ export default function SettingsPage() {
 
   const handleTestNotification = async () => {
     let status = await getNotificationPermissionStatusAsync();
+    let justGranted = false;
     if (status !== 'granted') {
       status = await requestNotificationPermission();
       setPermissionStatus(status);
+      justGranted = status === 'granted';
     }
     
     if (status === 'granted') {
@@ -291,6 +306,9 @@ export default function SettingsPage() {
             ? "Este aparelho está registrado para receber notificações mesmo com o app fechado."
             : "A notificação local funcionou, mas o token de push remoto não foi registrado (confira VAPID no PWA ou google-services.json no APK).",
         });
+        if (justGranted) {
+          await checkAndPromptIfNeeded();
+        }
       } else {
         toast({
           variant: "destructive",
@@ -857,6 +875,39 @@ export default function SettingsPage() {
                   <Send className="h-4 w-4 mr-2" /> Testar Notificação Push
                 </Button>
               </div>
+
+              {exactAlarmStatus !== 'unsupported' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-md bg-muted/40 border text-xs">
+                  <div className="flex items-center gap-2">
+                    {exactAlarmStatus === 'granted' ? (
+                      <>
+                        <CheckCircle className="h-4 w-4 text-emerald-600 shrink-0" />
+                        <span className="font-medium text-emerald-800">
+                          Alarmes e lembretes ativados
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                        <span className="font-medium text-amber-800">
+                          Alarmes e lembretes ainda não ativados — os lembretes podem atrasar
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  {exactAlarmStatus !== 'granted' && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => checkAndPromptIfNeeded({ forcePrompt: true })}
+                      className="h-7 text-xs font-semibold"
+                    >
+                      Ativar Alarmes e lembretes
+                    </Button>
+                  )}
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -1480,6 +1531,12 @@ export default function SettingsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <ExactAlarmPromptDialog
+        open={exactAlarmDialogOpen}
+        onOpenChange={setExactAlarmDialogOpen}
+        onContinue={handleContinueExactAlarm}
+        onDismiss={handleDismissExactAlarm}
+      />
     </div>
   );
 }

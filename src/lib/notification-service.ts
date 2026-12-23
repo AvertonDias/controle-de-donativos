@@ -4,12 +4,28 @@ import { collection, doc, getDoc, getDocs, setDoc } from "firebase/firestore";
 import { LedgerEntry } from "./ledger-store";
 import { 
   isNativeApp, 
+  isAndroidNativeApp,
   scheduleNativeNotification, 
   cancelNativeNotification,
   requestNativeNotificationPermission, 
   checkNativeNotificationPermission,
   getNativeNotificationPermissionState,
+  getAndroidExactAlarmStatus,
+  openAndroidExactAlarmSettings,
+  type ExactAlarmStatus,
 } from "./capacitor-adapter";
+
+export type { ExactAlarmStatus };
+
+export async function getExactAlarmPermissionStatusAsync(): Promise<ExactAlarmStatus> {
+  if (!isAndroidNativeApp()) return 'unsupported';
+  return await getAndroidExactAlarmStatus();
+}
+
+export async function openExactAlarmSettingsAsync(): Promise<ExactAlarmStatus> {
+  if (!isAndroidNativeApp()) return 'unsupported';
+  return await openAndroidExactAlarmSettings();
+}
 
 export const VAPID_PUBLIC_KEY = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || "BHYvcVHt3JU6LB0SFc3PRjz1vcARMhZz2VDvycQhVSJiaoJs0SxCK0As7ahE6WP2CBzFq7E_xx6TwzG2Ebn4208";
 

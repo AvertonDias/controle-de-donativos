@@ -244,6 +244,50 @@ export async function getNativeNotificationPermissionState(): Promise<'granted' 
   }
 }
 
+export type ExactAlarmStatus = 'granted' | 'denied' | 'prompt' | 'unsupported';
+
+/**
+ * Retorna true apenas quando o app está rodando nativamente no Android.
+ */
+export function isAndroidNativeApp(): boolean {
+  return isNativeApp() && getAppPlatform() === 'android';
+}
+
+/**
+ * Verifica a permissão de "Alarmes e lembretes" (SCHEDULE_EXACT_ALARM) no Android 12+.
+ * No site/PWA e iOS retorna 'unsupported'. Em Android < 12 o plugin retorna 'granted'.
+ */
+export async function getAndroidExactAlarmStatus(): Promise<ExactAlarmStatus> {
+  if (!isAndroidNativeApp()) return 'unsupported';
+  try {
+    const res = await LocalNotifications.checkExactNotificationSetting();
+    const state = res?.exact_alarm;
+    if (state === 'granted') return 'granted';
+    if (state === 'prompt' || state === 'prompt-with-rationale') return 'prompt';
+    return 'denied';
+  } catch (error) {
+    console.warn('Aviso ao verificar configuração de Alarmes e lembretes:', error);
+    return 'unsupported';
+  }
+}
+
+/**
+ * Abre a tela de configurações do sistema "Alarmes e lembretes" no Android 12+.
+ */
+export async function openAndroidExactAlarmSettings(): Promise<ExactAlarmStatus> {
+  if (!isAndroidNativeApp()) return 'unsupported';
+  try {
+    const res = await LocalNotifications.changeExactNotificationSetting();
+    const state = res?.exact_alarm;
+    if (state === 'granted') return 'granted';
+    if (state === 'prompt' || state === 'prompt-with-rationale') return 'prompt';
+    return 'denied';
+  } catch (error) {
+    console.warn('Aviso ao abrir configuração de Alarmes e lembretes:', error);
+    return 'unsupported';
+  }
+}
+
 /**
  * Verifica se a notificação nativa está permitida
  */
