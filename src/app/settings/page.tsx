@@ -70,6 +70,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { AppVersionLabel } from "@/components/app-version-label";
 
 const DAYS_OF_WEEK = [
   { id: 0, label: "Domingo" },
@@ -1346,6 +1347,8 @@ export default function SettingsPage() {
 
           {/* Configuração de Saldo Inicial Base do donate.jw.org (Visível apenas para o Secretário) */}
           <JwDonateSettingsCard targetUserId={targetUserId} />
+
+          <AppVersionLabel className="text-[11px] text-muted-foreground/70 text-center pt-2 pb-4" />
         </div>
       </main>
 

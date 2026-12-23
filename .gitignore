@@ -10,3 +10,5 @@ coverage/
 tsconfig.tsbuildinfo
 out/
 .capacitor-api-backup/
+android/app/debug.keystore
+*.keystore

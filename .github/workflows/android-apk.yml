@@ -159,6 +159,9 @@ jobs:
             echo "OK: SHA-1 confere com EXPECTED_SHA1."
           fi
 
+      - name: Copiar keystore fixa para android/app/debug.keystore
+        run: cp "$HOME/.android/debug.keystore" android/app/debug.keystore
+
       - name: Compilar APK debug
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
@@ -178,7 +181,18 @@ jobs:
             exit 1
           fi
           echo "Usando apksigner: $APKSIGNER"
-          "$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk
+          VERIFY_OUT="$("$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk)"
+          echo "$VERIFY_OUT"
+
+          APK_SHA1="$(echo "$VERIFY_OUT" | awk -F'SHA-1 digest:[[:space:]]*' '/SHA-1 digest:/{print toupper($2); exit}' | tr -d ':[:space:]')"
+          NORM_EXPECTED="$(echo "$EXPECTED_SHA1" | tr '[:lower:]' '[:upper:]' | tr -d ':[:space:]')"
+          if [ -n "$NORM_EXPECTED" ]; then
+            if [ -z "$APK_SHA1" ] || [ "$APK_SHA1" != "$NORM_EXPECTED" ]; then
+              echo "::error::SHA-1 do APK ($APK_SHA1) diverge do EXPECTED_SHA1 ($NORM_EXPECTED)!"
+              exit 1
+            fi
+            echo "OK: SHA-1 do APK confere com EXPECTED_SHA1 ($APK_SHA1)."
+          fi
 
       - name: Renomear APK com versionName
         id: version

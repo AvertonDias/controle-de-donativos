@@ -19,6 +19,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Chrome, Eye, EyeOff, ShieldAlert, KeyRound, UserCheck } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { AppVersionLabel } from "@/components/app-version-label";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -400,7 +401,7 @@ export default function LoginPage() {
             Entrar com Google
           </Button>
         </CardContent>
-        <CardFooter className="flex flex-col space-y-4 pt-0">
+        <CardFooter className="flex flex-col space-y-3 pt-0">
           <div className="text-center text-xs text-slate-500">
             Não tem uma conta?{" "}
             <Link
@@ -416,6 +417,7 @@ export default function LoginPage() {
               Cadastre-se agora
             </Link>
           </div>
+          <AppVersionLabel className="text-[11px] text-slate-400 text-center" />
         </CardFooter>
       </Card>
     </div>
