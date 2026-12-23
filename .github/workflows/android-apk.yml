@@ -93,13 +93,19 @@ jobs:
           echo "OK: Android SDK em $SDK_ROOT"
           ls -1 "$SDK_ROOT/build-tools" 2>/dev/null || true
 
+      - name: Configurar Bun (quando houver bun.lock sem package-lock.json)
+        if: hashFiles('package-lock.json') == '' && hashFiles('bun.lock') != ''
+        uses: oven-sh/setup-bun@v2
+
       - name: Instalar dependências
         run: |
           if [ -f package-lock.json ]; then
-            npm ci
+            npm ci --legacy-peer-deps
+          elif [ -f bun.lock ]; then
+            bun install --frozen-lockfile
           else
-            echo "::warning::package-lock.json não encontrado; usando npm install. Recomenda-se gerar e commitar package-lock.json para builds determinísticos."
-            npm install --no-audit --no-fund
+            echo "::warning::Nenhum lockfile encontrado; usando npm install --legacy-peer-deps."
+            npm install --legacy-peer-deps --no-audit --no-fund
           fi
 
       - name: Build web estático e sync Capacitor Android
