@@ -113,7 +113,12 @@ export function DashboardTour({ open: externalOpen, onOpenChange }: DashboardTou
   // Auto-exibe o tour na primeira visita do usuário
   React.useEffect(() => {
     if (typeof window !== "undefined" && !isControlled) {
-      const tourSeen = localStorage.getItem(TOUR_STORAGE_KEY);
+      let tourSeen: string | null = null;
+      try {
+        tourSeen = localStorage.getItem(TOUR_STORAGE_KEY);
+      } catch {
+        return;
+      }
       if (!tourSeen) {
         const timer = setTimeout(() => {
           setInternalOpen(true);
@@ -194,7 +199,11 @@ export function DashboardTour({ open: externalOpen, onOpenChange }: DashboardTou
 
   const handleComplete = () => {
     if (typeof window !== "undefined") {
-      localStorage.setItem(TOUR_STORAGE_KEY, "true");
+      try {
+        localStorage.setItem(TOUR_STORAGE_KEY, "true");
+      } catch {
+        // Ignora indisponibilidade de armazenamento local
+      }
     }
     removeAllHighlights();
     setIsOpen(false);

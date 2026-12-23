@@ -22,10 +22,14 @@ export function TermsModal({ userId }: TermsModalProps) {
   // Exibe o modal se o usuário estiver carregado, as configurações carregadas e o usuário NÃO aceitou a versão mais recente dos termos.
   React.useEffect(() => {
     if (typeof window !== 'undefined' && userId) {
-      const localAccepted = localStorage.getItem(`donativos_terms_accepted_${userId}`);
-      if (localAccepted === 'true') {
-        setIsOpen(false);
-        return;
+      try {
+        const localAccepted = localStorage.getItem(`donativos_terms_accepted_${userId}`);
+        if (localAccepted === 'true') {
+          setIsOpen(false);
+          return;
+        }
+      } catch {
+        // Segue verificação pelos dados carregados do Firestore
       }
     }
 
@@ -40,7 +44,11 @@ export function TermsModal({ userId }: TermsModalProps) {
     setIsSaving(true);
     try {
       if (typeof window !== 'undefined' && userId) {
-        localStorage.setItem(`donativos_terms_accepted_${userId}`, 'true');
+        try {
+          localStorage.setItem(`donativos_terms_accepted_${userId}`, 'true');
+        } catch {
+          // Ignora indisponibilidade de armazenamento local
+        }
       }
       await updateSettings({
         acceptedTermsAt: new Date().toISOString(),

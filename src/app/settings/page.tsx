@@ -148,7 +148,7 @@ export default function SettingsPage() {
 
   React.useEffect(() => {
     if (settings) {
-      setSelectedDays(settings.meetingDays);
+      setSelectedDays(Array.isArray(settings.meetingDays) ? settings.meetingDays : []);
       setSecretaryName(settings.secretaryName || "");
       setAccountsServantName(settings.accountsServantName || "");
       setWorkMode(settings.workMode || "solo");
@@ -327,7 +327,11 @@ export default function SettingsPage() {
 
     if (typeof window !== 'undefined') {
       (window as any).__SETTINGS_DIRTY__ = false;
-      localStorage.setItem('app_congregation_name', trimmedCongregation);
+      try {
+        localStorage.setItem('app_congregation_name', trimmedCongregation);
+      } catch {
+        // Ignora indisponibilidade de armazenamento local
+      }
     }
 
     // Se houver ajudante conectado, sincroniza o nome da congregação no registro do ajudante

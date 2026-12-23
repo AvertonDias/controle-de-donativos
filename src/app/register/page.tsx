@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { 
   createUserWithEmailAndPassword, 
@@ -49,6 +49,7 @@ export default function RegisterPage() {
   const firestore = useFirestore();
   const router = useRouter();
   const { toast } = useToast();
+  const isSubmittingRef = useRef(false);
 
   const validateRedirectPath = (raw: string | null): string | null => {
     if (!raw) return null;
@@ -78,8 +79,8 @@ export default function RegisterPage() {
       }
     }
 
-    // Se o usuário já estiver logado e chegou aqui com convite, vincula e redireciona
-    if (auth.currentUser) {
+    // Se o usuário já estiver logado (fora de um cadastro ativo) e chegou aqui com convite, vincula e redireciona
+    if (auth.currentUser && !isSubmittingRef.current) {
       const currentInvite = activeInvite || inviteId || getPendingInviteToken();
       if (currentInvite && firestore) {
         acceptHelperInvite(firestore, currentInvite, {
@@ -129,6 +130,7 @@ export default function RegisterPage() {
       return;
     }
     setLoading(true);
+    isSubmittingRef.current = true;
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       await updateProfile(userCredential.user, { displayName: name });
@@ -136,7 +138,11 @@ export default function RegisterPage() {
       // Salva aceite dos termos para não abrir popups invasivos
       const now = new Date().toISOString();
       if (typeof window !== 'undefined') {
-        localStorage.setItem(`donativos_terms_accepted_${userCredential.user.uid}`, 'true');
+        try {
+          localStorage.setItem(`donativos_terms_accepted_${userCredential.user.uid}`, 'true');
+        } catch {
+          // Ignora indisponibilidade de armazenamento local
+        }
       }
       try {
         const userSettingsRef = doc(firestore, 'users', userCredential.user.uid, 'settings', 'general');
@@ -173,6 +179,7 @@ export default function RegisterPage() {
 
       router.push(safeRedirect || "/register/complete");
     } catch (error: any) {
+      isSubmittingRef.current = false;
       toast({
         variant: "destructive",
         title: "Erro ao cadastrar",
@@ -194,13 +201,18 @@ export default function RegisterPage() {
     }
 
     const provider = new GoogleAuthProvider();
+    isSubmittingRef.current = true;
     try {
       const result = await signInWithPopup(auth, provider);
 
       // Salva aceite dos termos
       const now = new Date().toISOString();
       if (typeof window !== 'undefined') {
-        localStorage.setItem(`donativos_terms_accepted_${result.user.uid}`, 'true');
+        try {
+          localStorage.setItem(`donativos_terms_accepted_${result.user.uid}`, 'true');
+        } catch {
+          // Ignora indisponibilidade de armazenamento local
+        }
       }
       try {
         const userSettingsRef = doc(firestore, 'users', result.user.uid, 'settings', 'general');
@@ -237,6 +249,7 @@ export default function RegisterPage() {
 
       router.push(safeRedirect || "/register/complete");
     } catch (error: any) {
+      isSubmittingRef.current = false;
       if (error.code === 'auth/popup-closed-by-user') {
         console.log("Cadastro com Google cancelado pelo usuário.");
         return;

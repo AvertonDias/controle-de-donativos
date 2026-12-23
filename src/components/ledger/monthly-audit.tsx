@@ -10,7 +10,8 @@ import {
   isSameDay,
   parseISO,
   getDay,
-  startOfToday
+  startOfToday,
+  isValid
 } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { AlertCircle, CheckCircle2, CalendarDays, MessageSquare, PlusCircle } from 'lucide-react';
@@ -36,13 +37,29 @@ interface MonthlyAuditProps {
 }
 
 export function MonthlyAudit({ entries, selectedMonth, meetingDays, onOpenAddEntry }: MonthlyAuditProps) {
-  const monthStart = startOfMonth(selectedMonth);
-  const monthEnd = endOfMonth(selectedMonth);
+  const safeEntries = Array.isArray(entries) ? entries : [];
+  const safeMeetingDays = Array.isArray(meetingDays)
+    ? meetingDays.filter((d): d is number => typeof d === 'number' && d >= 0 && d <= 6)
+    : [];
+  const safeSelectedMonth = selectedMonth instanceof Date && isValid(selectedMonth) ? selectedMonth : new Date();
+
+  const monthStart = startOfMonth(safeSelectedMonth);
+  const monthEnd = endOfMonth(safeSelectedMonth);
   const today = startOfToday();
+
+  const parseEntryDate = (dateStr?: string) => {
+    if (!dateStr || typeof dateStr !== 'string') return null;
+    try {
+      const parsed = parseISO(dateStr);
+      return isValid(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
 
   // Filtramos os dias do mês baseados nos dias de reunião configurados
   const expectedDates = eachDayOfInterval({ start: monthStart, end: monthEnd })
-    .filter(date => meetingDays.includes(getDay(date)));
+    .filter(date => safeMeetingDays.includes(getDay(date)));
 
   // Filtramos as datas faltantes, mas apenas se forem DATAS PASSADAS (antes de hoje)
   const missingDates = expectedDates.filter(expectedDate => {
@@ -50,10 +67,13 @@ export function MonthlyAudit({ entries, selectedMonth, meetingDays, onOpenAddEnt
     const isPastDate = expectedDate < today;
     if (!isPastDate) return false;
 
-    return !entries.find(entry => isSameDay(parseISO(entry.date), expectedDate));
+    return !safeEntries.find(entry => {
+      const entryDate = parseEntryDate(entry?.date);
+      return entryDate ? isSameDay(entryDate, expectedDate) : false;
+    });
   });
 
-  const entriesWithObservations = entries.filter(e => e.observations && e.observations.trim() !== '');
+  const entriesWithObservations = safeEntries.filter(e => e?.observations && e.observations.trim() !== '');
 
   const allRecorded = missingDates.length === 0;
 
@@ -61,7 +81,7 @@ export function MonthlyAudit({ entries, selectedMonth, meetingDays, onOpenAddEnt
     const names = [
       "Domingos", "Segundas", "Terças", "Quartas", "Quintas", "Sextas", "Sábados"
     ];
-    return meetingDays.map(d => names[d]).join(" e ");
+    return safeMeetingDays.map(d => names[d]).filter(Boolean).join(" e ");
   };
 
   return (
@@ -70,11 +90,11 @@ export function MonthlyAudit({ entries, selectedMonth, meetingDays, onOpenAddEnt
         <CardHeader className="pb-2">
           <CardTitle className="text-lg font-headline flex items-center gap-2">
             <CalendarDays className="h-5 w-5 text-muted-foreground" />
-            Conferência de Registros ({meetingDays.length > 0 ? getDayNames() : "Nenhum dia configurado"})
+            Conferência de Registros ({safeMeetingDays.length > 0 ? getDayNames() : "Nenhum dia configurado"})
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
-          {meetingDays.length === 0 ? (
+          {safeMeetingDays.length === 0 ? (
             <p className="text-sm text-muted-foreground italic">Vá em configurações para definir os dias de reunião.</p>
           ) : allRecorded ? (
             <div className="flex items-center gap-3 text-green-600 bg-green-50 p-3 rounded-lg border border-green-100">
@@ -120,7 +140,10 @@ export function MonthlyAudit({ entries, selectedMonth, meetingDays, onOpenAddEnt
                   <div key={entry.id} className="text-xs bg-muted/50 p-2 rounded-md border border-border/50 flex justify-between items-start">
                     <div className="flex-1">
                       <span className="font-bold mr-2 text-accent">
-                        {format(parseISO(entry.date), "dd/MM")}:
+                        {(() => {
+                          const parsed = parseEntryDate(entry?.date);
+                          return parsed ? format(parsed, "dd/MM") : "--/--";
+                        })()}:
                       </span>
                       <span className="text-muted-foreground italic">
                         "{entry.observations}"

@@ -142,10 +142,19 @@ export default function Home() {
   const [reportPendingModalOpen, setReportPendingModalOpen] = React.useState(false);
   const [pendingReportAction, setPendingReportAction] = React.useState<'open' | 'download' | 'jw_open' | 'jw_download' | null>(null);
   
+  const safeMeetingDays = React.useMemo(
+    () => (Array.isArray(settings?.meetingDays) ? settings.meetingDays : []),
+    [settings?.meetingDays]
+  );
+
   // Cache do nome da congregação no navegador para exibir instantaneamente ao servo e secretário
   const [cachedCongregation, setCachedCongregation] = React.useState<string>(() => {
     if (typeof window !== 'undefined') {
-      return localStorage.getItem('app_congregation_name') || '';
+      try {
+        return localStorage.getItem('app_congregation_name') || '';
+      } catch {
+        return '';
+      }
     }
     return '';
   });
@@ -154,7 +163,11 @@ export default function Home() {
     if (settings?.congregationName) {
       setCachedCongregation(settings.congregationName);
       if (typeof window !== 'undefined') {
-        localStorage.setItem('app_congregation_name', settings.congregationName);
+        try {
+          localStorage.setItem('app_congregation_name', settings.congregationName);
+        } catch {
+          // Ignora indisponibilidade de armazenamento local
+        }
       }
     }
   }, [settings?.congregationName]);
@@ -169,11 +182,15 @@ export default function Home() {
   React.useEffect(() => {
     setMounted(true);
     // Solicita permissão de notificações imediatamente ao carregar o app
-    requestNotificationPermission().then((perm) => {
-      if (perm === 'granted' && user?.uid && firebaseApp && firestore) {
-        registerDevicePushToken(firebaseApp, firestore, user.uid);
-      }
-    });
+    requestNotificationPermission()
+      .then((perm) => {
+        if (perm === 'granted' && user?.uid && firebaseApp && firestore) {
+          return registerDevicePushToken(firebaseApp, firestore, user.uid);
+        }
+      })
+      .catch(() => {
+        // Ignora falha de permissão/registro de push para não quebrar a tela inicial
+      });
   }, [user?.uid, firebaseApp, firestore]);
 
   const { entries, addEntry, updateEntry, deleteEntry, confirmEntry, isLoaded, loadedForKey } = useLedger(selectedMonth, targetUserId);
@@ -260,19 +277,20 @@ export default function Home() {
     });
   };
 
+  const needsOnboarding = React.useMemo(() => {
+    if (!user || teamLoading || settingsLoading) return false;
+    const storedSec = getStoredLinkedSecretary(user.uid);
+    const isAnyHelperCheck = isHelper || Boolean(storedSec && storedSec !== user.uid);
+    return !isAnyHelperCheck && safeMeetingDays.length < 2;
+  }, [user, teamLoading, settingsLoading, isHelper, safeMeetingDays]);
+
   React.useEffect(() => {
     if (!userLoading && !user) {
       router.push("/login");
-    } else if (!userLoading && user && !settingsLoading && !teamLoading && settings) {
-      const storedSec = getStoredLinkedSecretary(user.uid);
-      const isAnyHelperCheck = isHelper || Boolean(storedSec && storedSec !== user.uid);
-
-      // Se não for ajudante de outra congregação, exige os 2 dias de reunião configurados
-      if (!isAnyHelperCheck && (!settings.meetingDays || settings.meetingDays.length < 2)) {
-        router.push("/register/complete");
-      }
+    } else if (!userLoading && needsOnboarding) {
+      router.push("/register/complete");
     }
-  }, [user, userLoading, settings, settingsLoading, teamLoading, isHelper, router]);
+  }, [user, userLoading, needsOnboarding, router]);
 
   React.useEffect(() => {
     const expectedKey = targetUserId
@@ -294,7 +312,7 @@ export default function Home() {
       return;
     }
 
-    if (!settings.meetingDays || settings.meetingDays.length === 0) return;
+    if (safeMeetingDays.length === 0) return;
 
     let isCancelled = false;
     let cleanupFn: (() => void) | undefined;
@@ -306,18 +324,22 @@ export default function Home() {
       selectedMonth,
       settings.receiptRemindersEnabled ?? true,
       settings.reminderTime || "11:00",
-      settings.meetingDays,
+      safeMeetingDays,
       {
         subscriberUid: user.uid,
         acceptedTermsAt: settings.acceptedTermsAt,
       }
-    ).then((cleanup) => {
-      if (isCancelled) {
-        cleanup();
-      } else {
-        cleanupFn = cleanup;
-      }
-    });
+    )
+      .then((cleanup) => {
+        if (isCancelled) {
+          cleanup();
+        } else {
+          cleanupFn = cleanup;
+        }
+      })
+      .catch((err) => {
+        console.warn("Aviso ao verificar lembretes de recibos:", err);
+      });
 
     return () => {
       isCancelled = true;
@@ -332,6 +354,7 @@ export default function Home() {
     teamLoading,
     settingsLoading,
     settings,
+    safeMeetingDays,
     firestore,
     targetUserId,
     selectedMonth,
@@ -432,10 +455,18 @@ export default function Home() {
     executeDownloadJwDonateReport(false);
   };
 
-  if (!mounted || userLoading || !user) {
+  if (!mounted || userLoading || !user || teamLoading || settingsLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="animate-pulse text-primary font-headline text-xl">carregando</div>
+      </div>
+    );
+  }
+
+  if (needsOnboarding) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="animate-pulse text-primary font-headline text-xl">preparando sua conta</div>
       </div>
     );
   }
@@ -597,7 +628,7 @@ export default function Home() {
               <MonthlyAudit 
                 entries={entries} 
                 selectedMonth={selectedMonth} 
-                meetingDays={settings.meetingDays}
+                meetingDays={safeMeetingDays}
                 onOpenAddEntry={(dateStr) => {
                   setModalInitialDate(dateStr);
                   setModalFixedDate(true);

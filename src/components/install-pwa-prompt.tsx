@@ -41,15 +41,30 @@ export function InstallPwaPrompt() {
   }, []);
 
   useEffect(() => {
-    const hasBeenShownThisSession = sessionStorage.getItem('pwa-prompt-shown-session');
+    if (typeof window === 'undefined') return;
+    let hasBeenShownThisSession: string | null = null;
+    try {
+      hasBeenShownThisSession = sessionStorage.getItem('pwa-prompt-shown-session');
+    } catch {
+      return;
+    }
     if (hasBeenShownThisSession || !user || (!deferredPrompt && !isIos)) return;
 
     const checkTourCompleted = () => {
-      const tourCompleted = localStorage.getItem('donativos_quick_tour_completed_v2');
+      let tourCompleted: string | null = null;
+      try {
+        tourCompleted = localStorage.getItem('donativos_quick_tour_completed_v2');
+      } catch {
+        return true;
+      }
       if (tourCompleted) {
-        const timer = setTimeout(() => {
+        setTimeout(() => {
           setIsOpen(true);
-          sessionStorage.setItem('pwa-prompt-shown-session', 'true');
+          try {
+            sessionStorage.setItem('pwa-prompt-shown-session', 'true');
+          } catch {
+            // Ignora indisponibilidade de sessionStorage
+          }
         }, 1500);
         return true;
       }
