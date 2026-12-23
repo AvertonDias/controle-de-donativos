@@ -305,6 +305,7 @@ export async function scheduleNativeNotification({
           body,
           channelId: extra?.source === 'team' ? ANDROID_TEAM_CHANNEL_ID : ANDROID_RECEIPT_CHANNEL_ID,
           schedule: scheduleObj,
+          smallIcon: 'ic_stat_donativos',
           iconColor: '#2563EB',
           extra: {
             url: '/',

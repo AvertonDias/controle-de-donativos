@@ -5,11 +5,10 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { 
   createUserWithEmailAndPassword, 
-  updateProfile,
-  signInWithPopup, 
-  GoogleAuthProvider
+  updateProfile
 } from "firebase/auth";
 import { useAuth, useFirestore } from "@/firebase";
+import { signInWithGoogleUnified, isGoogleAuthCancelled } from "@/lib/auth-google";
 import { doc, setDoc } from "firebase/firestore";
 import { acceptHelperInvite, savePendingInviteToken, getPendingInviteToken, isValidInviteToken } from "@/lib/team-store";
 import { Button } from "@/components/ui/button";
@@ -200,10 +199,9 @@ export default function RegisterPage() {
       return;
     }
 
-    const provider = new GoogleAuthProvider();
     isSubmittingRef.current = true;
     try {
-      const result = await signInWithPopup(auth, provider);
+      const result = await signInWithGoogleUnified(auth);
 
       // Salva aceite dos termos
       const now = new Date().toISOString();
@@ -250,15 +248,13 @@ export default function RegisterPage() {
       router.push(safeRedirect || "/register/complete");
     } catch (error: any) {
       isSubmittingRef.current = false;
-      if (error.code === 'auth/popup-closed-by-user') {
-        console.log("Cadastro com Google cancelado pelo usuário.");
+      if (isGoogleAuthCancelled(error)) {
         return;
       }
-      let errorMessage = "Não foi possível cadastrar com sua conta Google.";
       toast({
         variant: "destructive",
         title: "Erro com Google",
-        description: errorMessage,
+        description: "Não foi possível cadastrar com sua conta Google.",
       });
     }
   };

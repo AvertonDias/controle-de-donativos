@@ -1,0 +1,180 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'android/**'
+      - 'capacitor.config.*'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/android-apk.yml'
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk
+  cancel-in-progress: false
+
+env:
+  # Preencha após o 1º run (e cadastre o mesmo SHA-1 no Firebase Console).
+  # Enquanto estiver vazio, o workflow apenas avisa no log; se preenchido e
+  # diferente do SHA-1 real da keystore, o build falha por segurança.
+  EXPECTED_SHA1: ""
+  PACKAGE_ID: "com.controledonativos.app"
+  APK_PREFIX: "controle-de-donativos"
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Validar google-services.json
+        run: |
+          GS_FILE="android/app/google-services.json"
+          if [ ! -f "$GS_FILE" ]; then
+            echo "::error::Arquivo $GS_FILE não encontrado. Baixe o arquivo real no Firebase Console (projeto studio-4569746097-699d7, app $PACKAGE_ID) e salve em $GS_FILE antes de rodar este workflow."
+            exit 1
+          fi
+          if ! grep -q "\"package_name\"[[:space:]]*:[[:space:]]*\"$PACKAGE_ID\"" "$GS_FILE"; then
+            echo "::error::O arquivo $GS_FILE não contém o package_name $PACKAGE_ID."
+            exit 1
+          fi
+          echo "OK: $GS_FILE encontrado e validado para $PACKAGE_ID."
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: ${{ hashFiles('package-lock.json') != '' && 'npm' || '' }}
+
+      - name: Configurar Java 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Configurar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar dependências
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            echo "::warning::package-lock.json não encontrado; usando npm install. Recomenda-se gerar e commitar package-lock.json para builds determinísticos."
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Build web estático e sync Capacitor Android
+        run: npm run cap:build
+
+      - name: Garantir permissão do Gradle wrapper
+        run: chmod +x android/gradlew
+
+      - name: Cache da keystore de debug fixa
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: android-debug-keystore-v1
+
+      - name: Gerar/validar keystore e conferir SHA-1 / SHA-256
+        run: |
+          KEYSTORE="$HOME/.android/debug.keystore"
+          mkdir -p "$HOME/.android"
+          if [ ! -f "$KEYSTORE" ]; then
+            echo "Keystore de debug não encontrada no cache. Gerando nova keystore fixa..."
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          else
+            echo "Usando keystore fixa restaurada do cache."
+          fi
+
+          CERT_INFO="$(keytool -list -v -keystore "$KEYSTORE" -alias androiddebugkey -storepass android -keypass android)"
+          REAL_SHA1="$(echo "$CERT_INFO" | awk -F'SHA1:[[:space:]]*' '/SHA1:/{print toupper($2); exit}' | tr -d '[:space:]')"
+          REAL_SHA256="$(echo "$CERT_INFO" | awk -F'SHA256:[[:space:]]*' '/SHA256:/{print toupper($2); exit}' | tr -d '[:space:]')"
+
+          echo "============================================================"
+          echo "SHA-1   : $REAL_SHA1"
+          echo "SHA-256 : $REAL_SHA256"
+          echo "============================================================"
+
+          if [ -z "$EXPECTED_SHA1" ]; then
+            echo "::warning::EXPECTED_SHA1 está vazio. Após este 1º run, cadastre o SHA-1 acima no Firebase Console ($PACKAGE_ID) e preencha EXPECTED_SHA1 no workflow."
+          else
+            NORMALIZED_EXPECTED="$(echo "$EXPECTED_SHA1" | tr '[:lower:]' '[:upper:]' | tr -d '[:space:]')"
+            if [ "$REAL_SHA1" != "$NORMALIZED_EXPECTED" ]; then
+              echo "::error::SHA-1 divergente! Esperado: $NORMALIZED_EXPECTED | Real: $REAL_SHA1"
+              exit 1
+            fi
+            echo "OK: SHA-1 confere com EXPECTED_SHA1."
+          fi
+
+      - name: Compilar APK debug
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+
+      - name: Validar assinatura do APK com apksigner
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner não encontrado em $SDK_ROOT/build-tools."
+            exit 1
+          fi
+          "$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Renomear APK com versionName
+        id: version
+        run: |
+          VERSION="$(sed -nE 's/.*versionName[[:space:]]+"([^"]+)".*/\1/p' android/app/build.gradle | head -n 1)"
+          if [ -z "$VERSION" ]; then
+            echo "::error::Não foi possível ler versionName em android/app/build.gradle."
+            exit 1
+          fi
+          APK_NAME="${APK_PREFIX}-v${VERSION}.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$APK_NAME"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
+          ls -lh "$APK_NAME"
+
+      - name: Publicar ou atualizar GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          VERSION="${{ steps.version.outputs.version }}"
+          APK_NAME="${{ steps.version.outputs.apk_name }}"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG já existe — atualizando APK com --clobber..."
+            gh release upload "$TAG" "$APK_NAME" --clobber
+          else
+            echo "Criando nova Release $TAG..."
+            gh release create "$TAG" "$APK_NAME" \
+              --title "Controle de Donativos v$VERSION" \
+              --notes "Build Android automático (APK debug com assinatura fixa) da versão v$VERSION."
+          fi
+
+      - name: Disponibilizar APK como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.version.outputs.apk_name }}
+          path: ${{ steps.version.outputs.apk_name }}
+          retention-days: 30

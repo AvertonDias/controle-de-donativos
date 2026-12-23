@@ -9,10 +9,15 @@ const config: CapacitorConfig = {
     cleartext: true
   },
   plugins: {
+    FirebaseAuthentication: {
+      skipNativeAuth: true,
+      providers: ['google.com']
+    },
     PushNotifications: {
       presentationOptions: ['badge', 'sound', 'alert']
     },
     LocalNotifications: {
+      smallIcon: 'ic_stat_donativos',
       iconColor: '#2563EB'
     },
     SplashScreen: {

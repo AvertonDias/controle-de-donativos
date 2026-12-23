@@ -4,13 +4,12 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { 
   signInWithEmailAndPassword, 
-  signInWithPopup, 
-  GoogleAuthProvider,
   sendPasswordResetEmail,
   getAdditionalUserInfo,
   deleteUser
 } from "firebase/auth";
 import { useAuth, useFirestore } from "@/firebase";
+import { signInWithGoogleUnified, isGoogleAuthCancelled } from "@/lib/auth-google";
 import { acceptHelperInvite, savePendingInviteToken, getPendingInviteToken, isValidInviteToken } from "@/lib/team-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -210,9 +209,8 @@ export default function LoginPage() {
   };
 
   const handleGoogleLogin = async () => {
-    const provider = new GoogleAuthProvider();
     try {
-      const result = await signInWithPopup(auth, provider);
+      const result = await signInWithGoogleUnified(auth);
       const additionalInfo = getAdditionalUserInfo(result);
       
       if (additionalInfo?.isNewUser) {
@@ -250,8 +248,7 @@ export default function LoginPage() {
 
       router.push(safeRedirect || "/");
     } catch (error: any) {
-      if (error.code === 'auth/popup-closed-by-user') {
-        console.log("Login com Google cancelado pelo usuário.");
+      if (isGoogleAuthCancelled(error)) {
         return;
       }
       console.error("Erro no login com Google:", error);
