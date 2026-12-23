@@ -62,8 +62,36 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Configurar Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Verificar Android SDK pré-instalado e aceitar licenças
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK_ROOT" ]; then
+            echo "::error::Android SDK não encontrado em $SDK_ROOT."
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          command -v keytool >/dev/null 2>&1 || {
+            echo "::error::keytool não encontrado no PATH."
+            exit 1
+          }
+
+          SDKMANAGER=""
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          elif command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+          else
+            echo "::warning::sdkmanager não encontrado; prosseguindo com licenças pré-instaladas do runner."
+          fi
+
+          echo "OK: Android SDK em $SDK_ROOT"
+          ls -1 "$SDK_ROOT/build-tools" 2>/dev/null || true
 
       - name: Instalar dependências
         run: |
@@ -131,12 +159,19 @@ jobs:
 
       - name: Validar assinatura do APK com apksigner
         run: |
-          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=""
+          if [ -d "$SDK_ROOT/build-tools" ]; then
+            APKSIGNER="$(find "$SDK_ROOT/build-tools" -name apksigner -type f | sort -V | tail -n 1)"
+          fi
+          if [ -z "$APKSIGNER" ] && command -v apksigner >/dev/null 2>&1; then
+            APKSIGNER="$(command -v apksigner)"
+          fi
           if [ -z "$APKSIGNER" ]; then
-            echo "::error::apksigner não encontrado em $SDK_ROOT/build-tools."
+            echo "::error::apksigner não encontrado em $SDK_ROOT/build-tools nem no PATH."
             exit 1
           fi
+          echo "Usando apksigner: $APKSIGNER"
           "$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Renomear APK com versionName
