@@ -25,7 +25,7 @@ env:
   # Preencha após o 1º run (e cadastre o mesmo SHA-1 no Firebase Console).
   # Enquanto estiver vazio, o workflow apenas avisa no log; se preenchido e
   # diferente do SHA-1 real da keystore, o build falha por segurança.
-  EXPECTED_SHA1: ""
+  EXPECTED_SHA1: "A2:BB:9A:7E:9B:4D:5A:F2:C1:89:30:55:D0:07:3A:43:F7:06:1F:87"
   PACKAGE_ID: "com.controledonativos.app"
   APK_PREFIX: "controle-de-donativos"
 
