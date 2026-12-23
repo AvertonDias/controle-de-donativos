@@ -32,7 +32,7 @@ import { format, subMonths } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { GuideModal } from "@/components/help/GuideModal";
 import { useUser, useFirestore } from "@/firebase";
-import { useTeamMembership, getStoredLinkedSecretary, getPendingInvite } from "@/lib/team-store";
+import { useTeamMembership } from "@/lib/team-store";
 import { collection, getDocs, doc, getDoc, setDoc } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
 import { generateAndDownloadLimitBalancePdf } from "@/lib/report-generator";
@@ -110,17 +110,8 @@ export default function LimitBalancePage() {
   const { toast } = useToast();
   const { user } = useUser();
   const firestore = useFirestore();
-  const { effectiveUserId } = useTeamMembership(user?.uid);
-  const storedSec = user?.uid ? getStoredLinkedSecretary(user.uid) : null;
-  const pendingInv = getPendingInvite();
-  const targetUserId =
-    effectiveUserId && effectiveUserId !== user?.uid
-      ? effectiveUserId
-      : storedSec && storedSec !== user?.uid
-      ? storedSec
-      : pendingInv && pendingInv !== user?.uid
-      ? pendingInv
-      : user?.uid;
+  const { effectiveUserId, loading: teamLoading } = useTeamMembership(user?.uid);
+  const targetUserId = !teamLoading ? (effectiveUserId || user?.uid) : undefined;
 
   const [mounted, setMounted] = React.useState(false);
   const [expenses, setExpenses] = React.useState<Record<string, string>>({});

@@ -252,10 +252,15 @@ export default function LoginPage() {
         return;
       }
       console.error("Erro no login com Google:", error);
+      const rawCode = error?.code || error?.message || "desconhecido";
+      const safeCode = String(rawCode)
+        .replace(/Bearer\s+\S+/gi, "[oculto]")
+        .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?/g, "[oculto]")
+        .slice(0, 120);
       toast({
         variant: "destructive",
         title: "Erro com Google",
-        description: "Não foi possível entrar com sua conta Google.",
+        description: `Não foi possível entrar com sua conta Google (código: ${safeCode}).`,
       });
     }
   };

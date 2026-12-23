@@ -64,7 +64,7 @@ export default function AnnualSummaryPage() {
   const router = useRouter();
   const { user, loading: userLoading } = useUser();
   const { effectiveUserId, loading: teamLoading } = useTeamMembership(user?.uid);
-  const { settings } = useUserSettings(effectiveUserId || user?.uid);
+  const { settings } = useUserSettings(!teamLoading ? (effectiveUserId || user?.uid) : undefined);
   const firestore = useFirestore();
   const [year, setYear] = React.useState(new Date().getFullYear());
   const [data, setData] = React.useState<MonthlyTotal[]>([]);

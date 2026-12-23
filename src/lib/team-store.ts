@@ -110,6 +110,7 @@ export function clearHelperMembership(userId?: string) {
   try {
     localStorage.removeItem(`${STORAGE_SECRETARY_KEY}${userId}`);
     localStorage.removeItem(`app_user_role_${userId}`);
+    localStorage.removeItem(`app_role_${userId}`);
     clearPendingInviteToken();
     saveStoredRole('secretary', userId);
   } catch (e) {
@@ -135,6 +136,7 @@ export function saveStoredLinkedSecretary(userId: string, secretaryId: string | 
       localStorage.setItem(`app_user_role_${userId}`, 'accounts_servant');
     } else {
       localStorage.removeItem(`${STORAGE_SECRETARY_KEY}${userId}`);
+      localStorage.removeItem(`app_role_${userId}`);
       localStorage.setItem(`app_user_role_${userId}`, 'secretary');
     }
   } catch (e) {
@@ -511,9 +513,8 @@ export async function unlinkHelperAccount(
  */
 export function useTeamMembership(userId?: string) {
   const firestore = useFirestore();
-  const [linkedSecretaryId, setLinkedSecretaryId] = useState<string | null>(() =>
-    getStoredLinkedSecretary(userId)
-  );
+  // Nunca confia em localStorage antes de confirmar teamMembers ativo no Firestore
+  const [linkedSecretaryId, setLinkedSecretaryId] = useState<string | null>(null);
   const [congregationName, setCongregationName] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('app_congregation_name') || '';
@@ -530,41 +531,98 @@ export function useTeamMembership(userId?: string) {
     }
 
     if (!firestore) {
+      setLinkedSecretaryId(null);
       setLoading(false);
       return;
     }
 
+    let isCancelled = false;
     setLoading(true);
+    setLinkedSecretaryId(null);
+
     let memberUnsubscribe: (() => void) | null = null;
     let currentWatchedSecretary = '';
 
-    const watchRevocation = (secretaryId: string) => {
-      if (currentWatchedSecretary === secretaryId) return;
+    const membershipRef = doc(firestore, 'users', userId, 'membership', 'team');
+
+    const stopMemberWatch = () => {
       if (memberUnsubscribe) {
         memberUnsubscribe();
         memberUnsubscribe = null;
       }
+      currentWatchedSecretary = '';
+    };
+
+    const clearObsoleteWorkspaceLink = (clearFirestoreMembership: boolean) => {
+      if (isCancelled) return;
+      setLinkedSecretaryId(null);
+      saveStoredLinkedSecretary(userId, null);
+      if (clearFirestoreMembership) {
+        updateDoc(membershipRef, {
+          secretaryId: '',
+          role: 'secretary',
+          revokedAt: new Date().toISOString(),
+        }).catch(() => {});
+      }
+      setLoading(false);
+    };
+
+    const watchAndVerifyMember = (secretaryId: string) => {
+      if (currentWatchedSecretary === secretaryId) return;
+      stopMemberWatch();
       currentWatchedSecretary = secretaryId;
 
       const memberRef = doc(firestore, 'users', secretaryId, 'teamMembers', userId);
       memberUnsubscribe = onSnapshot(
         memberRef,
-        (memberSnap) => {
-          if (memberSnap.exists() && memberSnap.data()?.status === 'revoked') {
-            setLinkedSecretaryId(null);
-            clearHelperMembership(userId);
+        async (memberSnap) => {
+          if (isCancelled) return;
+
+          if (memberSnap.exists()) {
+            const mData = memberSnap.data();
+            const isValidActive =
+              mData?.status === 'active' &&
+              mData?.secretaryId === secretaryId &&
+              mData?.helperId === userId;
+
+            if (isValidActive) {
+              setLinkedSecretaryId(secretaryId);
+              saveStoredLinkedSecretary(userId, secretaryId);
+              setLoading(false);
+            } else {
+              clearObsoleteWorkspaceLink(true);
+            }
+            return;
           }
+
+          // Compatibilidade apenas se existir vínculo legado ativo confirmado em settings/general
+          try {
+            const secSettingsRef = doc(firestore, 'users', secretaryId, 'settings', 'general');
+            const secSettingsSnap = await getDoc(secSettingsRef);
+            if (isCancelled) return;
+            if (secSettingsSnap.exists() && secSettingsSnap.data()?.helperId === userId) {
+              setLinkedSecretaryId(secretaryId);
+              saveStoredLinkedSecretary(userId, secretaryId);
+              setLoading(false);
+              return;
+            }
+          } catch {
+            // Sem permissão para ler settings/general do outro UID: vínculo obsoleto/inválido
+          }
+
+          clearObsoleteWorkspaceLink(true);
         },
-        () => {
-          // Se for vínculo legado ainda sem doc teamMembers, não derruba enquanto settings/general confirmar
+        (error) => {
+          clearObsoleteWorkspaceLink(error?.code === 'permission-denied');
         }
       );
     };
 
-    const membershipRef = doc(firestore, 'users', userId, 'membership', 'team');
     const unsubscribe = onSnapshot(
       membershipRef,
       (snapshot) => {
+        if (isCancelled) return;
+
         if (snapshot.exists()) {
           const data = snapshot.data();
           if (typeof data?.congregationName === 'string' && data.congregationName) {
@@ -575,41 +633,33 @@ export function useTeamMembership(userId?: string) {
           }
 
           if (typeof data?.secretaryId === 'string' && data.secretaryId && data.secretaryId !== userId) {
-            const secId = data.secretaryId;
-            setLinkedSecretaryId(secId);
-            saveStoredLinkedSecretary(userId, secId);
-            watchRevocation(secId);
-            setLoading(false);
+            watchAndVerifyMember(data.secretaryId);
             return;
           }
         }
 
-        // Sem vínculo ativo no Firestore: limpa cache local obsoleto
-        if (memberUnsubscribe) {
-          memberUnsubscribe();
-          memberUnsubscribe = null;
-          currentWatchedSecretary = '';
-        }
-        setLinkedSecretaryId(null);
-        saveStoredLinkedSecretary(userId, null);
-        setLoading(false);
+        // Sem vínculo ativo no Firestore: limpa cache local obsoleto e usa próprio UID
+        stopMemberWatch();
+        clearObsoleteWorkspaceLink(false);
       },
       (error) => {
         console.warn('Aviso ao escutar associação de equipe:', error);
-        setLoading(false);
+        stopMemberWatch();
+        clearObsoleteWorkspaceLink(false);
       }
     );
 
     return () => {
+      isCancelled = true;
       unsubscribe();
-      if (memberUnsubscribe) memberUnsubscribe();
+      stopMemberWatch();
     };
   }, [firestore, userId]);
 
   const activeSecretary =
-    linkedSecretaryId && linkedSecretaryId !== userId ? linkedSecretaryId : null;
+    !loading && linkedSecretaryId && linkedSecretaryId !== userId ? linkedSecretaryId : null;
   const isHelper = Boolean(activeSecretary);
-  const effectiveUserId = activeSecretary ? activeSecretary : userId || '';
+  const effectiveUserId = loading ? '' : (activeSecretary || userId || '');
   const effectiveRole = isHelper ? 'accounts_servant' : 'secretary';
 
   // Garante coerência com role-store quando o vínculo está confirmado
@@ -619,6 +669,8 @@ export function useTeamMembership(userId?: string) {
       if (getStoredRole(userId) !== 'accounts_servant') {
         saveStoredRole('accounts_servant', userId);
       }
+    } else if (getStoredRole(userId) !== 'secretary') {
+      saveStoredRole('secretary', userId);
     }
   }, [userId, isHelper, loading]);
 

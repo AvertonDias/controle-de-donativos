@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useUser } from "@/firebase";
-import { useTeamMembership, getStoredLinkedSecretary, getPendingInvite } from "@/lib/team-store";
+import { useTeamMembership } from "@/lib/team-store";
 import { useUserSettings } from "@/lib/settings-store";
 import { useElectronicTransfers } from "@/lib/electronic-transfers-store";
 import { MonthSelector } from "@/components/ledger/month-selector";
@@ -72,16 +72,7 @@ export default function ElectronicTransfersPage() {
   const { isHelper, effectiveUserId, loading: teamLoading } = useTeamMembership(user?.uid);
   const { toast } = useToast();
 
-  const storedSecImmediate = user?.uid ? getStoredLinkedSecretary(user.uid) : null;
-  const pendingInvImmediate = getPendingInvite();
-  const targetUserId =
-    effectiveUserId && effectiveUserId !== user?.uid
-      ? effectiveUserId
-      : storedSecImmediate && storedSecImmediate !== user?.uid
-      ? storedSecImmediate
-      : pendingInvImmediate && pendingInvImmediate !== user?.uid
-      ? pendingInvImmediate
-      : user?.uid;
+  const targetUserId = !teamLoading ? (effectiveUserId || user?.uid) : undefined;
 
   const { settings, loading: settingsLoading } = useUserSettings(targetUserId);
 
@@ -103,16 +94,8 @@ export default function ElectronicTransfersPage() {
   const [amountInput, setAmountInput] = React.useState("");
   const [notesInput, setNotesInput] = React.useState("");
 
-  const storedRole = user?.uid
-    ? typeof window !== "undefined"
-      ? localStorage.getItem(`app_role_${user.uid}`)
-      : null
-    : null;
-  const isAnyHelper =
-    isHelper ||
-    Boolean(storedSecImmediate && storedSecImmediate !== user?.uid) ||
-    Boolean(pendingInvImmediate && pendingInvImmediate !== user?.uid);
-  const isAssistant = isAnyHelper || storedRole === "accounts_servant";
+  const isAnyHelper = isHelper;
+  const isAssistant = isAnyHelper;
   const isTeamMode = settings.workMode === "team" || isAnyHelper;
 
   React.useEffect(() => {

@@ -251,10 +251,15 @@ export default function RegisterPage() {
       if (isGoogleAuthCancelled(error)) {
         return;
       }
+      const rawCode = error?.code || error?.message || "desconhecido";
+      const safeCode = String(rawCode)
+        .replace(/Bearer\s+\S+/gi, "[oculto]")
+        .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?/g, "[oculto]")
+        .slice(0, 120);
       toast({
         variant: "destructive",
         title: "Erro com Google",
-        description: "Não foi possível cadastrar com sua conta Google.",
+        description: `Não foi possível cadastrar com sua conta Google (código: ${safeCode}).`,
       });
     }
   };

@@ -64,14 +64,14 @@ service cloud.firestore {
         && (
           (
             exists(/databases/$(database)/documents/users/$(secretaryId)/teamMembers/$(request.auth.uid))
-            && get(/databases/$(database)/documents/users/$(secretaryId)/teamMembers/$(request.auth.uid)).data.status == 'active'
-            && get(/databases/$(database)/documents/users/$(secretaryId)/teamMembers/$(request.auth.uid)).data.secretaryId == secretaryId
-            && get(/databases/$(database)/documents/users/$(secretaryId)/teamMembers/$(request.auth.uid)).data.helperId == request.auth.uid
+            && get(/databases/$(database)/documents/users/$(secretaryId)/teamMembers/$(request.auth.uid)).data.get('status', '') == 'active'
+            && get(/databases/$(database)/documents/users/$(secretaryId)/teamMembers/$(request.auth.uid)).data.get('secretaryId', '') == secretaryId
+            && get(/databases/$(database)/documents/users/$(secretaryId)/teamMembers/$(request.auth.uid)).data.get('helperId', '') == request.auth.uid
           )
           || (
             !exists(/databases/$(database)/documents/users/$(secretaryId)/teamMembers/$(request.auth.uid))
             && exists(/databases/$(database)/documents/users/$(secretaryId)/settings/general)
-            && get(/databases/$(database)/documents/users/$(secretaryId)/settings/general).data.helperId == request.auth.uid
+            && get(/databases/$(database)/documents/users/$(secretaryId)/settings/general).data.get('helperId', '') == request.auth.uid
           )
         );
     }
@@ -103,13 +103,15 @@ service cloud.firestore {
       return isSignedIn()
         && request.auth.uid != fromSecretaryId
         && exists(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general)
-        && get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.activeTransferId is string
-        && get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.activeTransferId.size() >= 32
-        && exists(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.activeTransferId))
-        && get(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.activeTransferId)).data.fromSecretaryId == fromSecretaryId
-        && get(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.activeTransferId)).data.status == 'in_progress'
-        && get(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.activeTransferId)).data.completedByUserId == request.auth.uid
-        && request.time < get(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.activeTransferId)).data.completedAtServer + duration.value(15, 'm');
+        && get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.get('activeTransferId', '') is string
+        && get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.get('activeTransferId', '').size() >= 32
+        && exists(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.get('activeTransferId', '')))
+        && get(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.get('activeTransferId', ''))).data.get('fromSecretaryId', '') == fromSecretaryId
+        && get(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.get('activeTransferId', ''))).data.get('status', '') == 'in_progress'
+        && get(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.get('activeTransferId', ''))).data.get('completedByUserId', '') == request.auth.uid
+        && ('completedAtServer' in get(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.get('activeTransferId', ''))).data)
+        && get(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.get('activeTransferId', ''))).data.completedAtServer is timestamp
+        && request.time < get(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.get('activeTransferId', ''))).data.completedAtServer + duration.value(15, 'm');
     }
 
     function isCompletingTransferInCurrentBatch(fromSecretaryId) {

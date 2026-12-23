@@ -29,8 +29,7 @@ import { checkAndTriggerRecentReceiptReminders, getNotificationPermissionStatusA
 import { registerDevicePushToken } from "@/lib/fcm-client";
 import { NotificationPermissionBanner } from "@/components/notification-permission-banner";
 import { DashboardTour, QuickTourButton } from "@/components/dashboard-tour";
-import { useTeamMembership, acceptHelperInvite, getPendingInviteToken, getStoredLinkedSecretary, clearPendingInviteToken, isValidInviteToken } from "@/lib/team-store";
-import { getStoredRole } from "@/lib/role-store";
+import { useTeamMembership, acceptHelperInvite, getPendingInviteToken, clearPendingInviteToken, isValidInviteToken } from "@/lib/team-store";
 import { useToast } from "@/hooks/use-toast";
 import { CheckCircle2, Clock, Building, AlertTriangle } from "lucide-react";
 import {
@@ -56,12 +55,7 @@ export default function Home() {
   const firestore = useFirestore();
   const firebaseApp = useFirebaseApp();
   const { isHelper, effectiveUserId, effectiveRole, congregationName: membershipCongregation, loading: teamLoading } = useTeamMembership(user?.uid);
-  const storedSecImmediate = user?.uid ? getStoredLinkedSecretary(user.uid) : null;
-  const targetUserId = (effectiveUserId && effectiveUserId !== user?.uid)
-    ? effectiveUserId
-    : (storedSecImmediate && storedSecImmediate !== user?.uid
-        ? storedSecImmediate
-        : user?.uid);
+  const targetUserId = !teamLoading ? (effectiveUserId || user?.uid) : undefined;
 
   const { settings, loading: settingsLoading } = useUserSettings(targetUserId);
   const attemptedInviteRef = React.useRef<string | null>(null);
@@ -127,7 +121,7 @@ export default function Home() {
 
   const role = effectiveRole as ('secretary' | 'accounts_servant'); // 'accounts_servant' ou 'secretary'
   const isSecretary = role === 'secretary';
-  const isAnyHelper = isHelper || role === 'accounts_servant' || Boolean(storedSecImmediate && storedSecImmediate !== user?.uid);
+  const isAnyHelper = isHelper || role === 'accounts_servant';
 
   const isTeamMode = settings.workMode === 'team' || isAnyHelper;
 
@@ -281,9 +275,7 @@ export default function Home() {
 
   const needsOnboarding = React.useMemo(() => {
     if (!user || teamLoading || settingsLoading) return false;
-    const storedSec = getStoredLinkedSecretary(user.uid);
-    const isAnyHelperCheck = isHelper || Boolean(storedSec && storedSec !== user.uid);
-    return !isAnyHelperCheck && safeMeetingDays.length < 2;
+    return !isHelper && safeMeetingDays.length < 2;
   }, [user, teamLoading, settingsLoading, isHelper, safeMeetingDays]);
 
   React.useEffect(() => {

@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useUser } from "@/firebase";
 import { useUserSettings } from "@/lib/settings-store";
-import { useTeamMembership, getStoredLinkedSecretary, getPendingInvite } from "@/lib/team-store";
+import { useTeamMembership } from "@/lib/team-store";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -38,16 +38,12 @@ export default function CompleteRegistrationPage() {
   const [selectedDays, setSelectedDays] = React.useState<number[]>([4, 6]); // Quinta e Sábado por padrão
   const [isSaving, setIsSaving] = React.useState(false);
 
-  // Se o usuário for ajudante, não deve completar congregação
+  // Se o usuário for ajudante confirmado, não deve completar congregação
   React.useEffect(() => {
-    if (user) {
-      const storedSec = getStoredLinkedSecretary(user.uid);
-      const pendingInv = getPendingInvite();
-      if (isHelper || (storedSec && storedSec !== user.uid) || (pendingInv && pendingInv !== user.uid)) {
-        router.replace("/");
-      }
+    if (user && !teamLoading && isHelper) {
+      router.replace("/");
     }
-  }, [user, isHelper, router]);
+  }, [user, teamLoading, isHelper, router]);
 
   // Redireciona se não estiver logado
   React.useEffect(() => {

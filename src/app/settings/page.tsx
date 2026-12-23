@@ -9,13 +9,11 @@ import { doc, setDoc } from "firebase/firestore";
 import {
   unlinkHelperAccount,
   useTeamMembership,
-  getStoredLinkedSecretary,
   createHelperInvite,
   revokeHelperInvite,
   getHelperInviteByToken,
   HelperInvite,
 } from "@/lib/team-store";
-import { getStoredRole } from "@/lib/role-store";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -89,13 +87,9 @@ export default function SettingsPage() {
   const firebaseApp = useFirebaseApp();
   const { user, loading: userLoading } = useUser();
   const { isHelper, effectiveUserId, loading: teamLoading } = useTeamMembership(user?.uid);
-  const storedSecretary = user?.uid ? getStoredLinkedSecretary(user.uid) : null;
-  const storedRole = user?.uid ? getStoredRole(user.uid) : 'secretary';
-  const isDefiniteHelper = isHelper || 
-    storedRole === 'accounts_servant' || 
-    Boolean(storedSecretary && storedSecretary !== user?.uid);
+  const isDefiniteHelper = !teamLoading && isHelper;
 
-  const targetUserId = effectiveUserId || user?.uid;
+  const targetUserId = !teamLoading ? (effectiveUserId || user?.uid) : undefined;
   const { settings, updateSettings, loading: settingsLoading } = useUserSettings(targetUserId);
   const { isMobile, openMobile, open } = useSidebar();
   const { toast } = useToast();

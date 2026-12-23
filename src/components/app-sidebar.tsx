@@ -42,9 +42,8 @@ import {
 } from "@/components/ui/alert-dialog";
 import { ProfileModal } from "./profile-modal";
 import { SidebarJwDonateSection } from "./sidebar-jw-donate";
-import { useTeamMembership, getStoredLinkedSecretary, getPendingInvite } from "@/lib/team-store";
+import { useTeamMembership } from "@/lib/team-store";
 import { useUserSettings } from "@/lib/settings-store";
-import { getStoredRole } from "@/lib/role-store";
 import { unregisterDevicePushToken } from "@/lib/fcm-client";
 
 export function AppSidebar() {
@@ -55,16 +54,10 @@ export function AppSidebar() {
   const firebaseApp = useFirebaseApp();
   const { user } = useUser();
   const { isHelper, effectiveUserId, loading: teamLoading } = useTeamMembership(user?.uid);
-  const { settings } = useUserSettings(effectiveUserId || user?.uid);
+  const { settings } = useUserSettings(!teamLoading ? (effectiveUserId || user?.uid) : undefined);
   const { setOpenMobile } = useSidebar();
-  
-  const storedSecretary = user?.uid ? getStoredLinkedSecretary(user.uid) : null;
-  const storedRole = user?.uid ? getStoredRole(user.uid) : 'secretary';
-  const pendingInvite = getPendingInvite();
-  const isDefiniteHelper = isHelper || 
-    storedRole === 'accounts_servant' || 
-    Boolean(storedSecretary && storedSecretary !== user?.uid) || 
-    Boolean(pendingInvite && pendingInvite !== user?.uid);
+
+  const isDefiniteHelper = !teamLoading && isHelper;
 
   const roleLabel = isDefiniteHelper 
     ? "Servo de Contas" 
