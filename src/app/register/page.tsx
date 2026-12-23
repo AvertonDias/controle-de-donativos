@@ -11,7 +11,7 @@ import {
 } from "firebase/auth";
 import { useAuth, useFirestore } from "@/firebase";
 import { doc, setDoc } from "firebase/firestore";
-import { linkHelperAccount, savePendingInvite, getPendingInvite } from "@/lib/team-store";
+import { acceptHelperInvite, savePendingInviteToken, getPendingInviteToken, isValidInviteToken } from "@/lib/team-store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -38,6 +38,7 @@ export default function RegisterPage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [inviteId, setInviteId] = useState<string | null>(null);
+  const [safeRedirect, setSafeRedirect] = useState<string | null>(null);
   
   // Estados para LGPD e Termos
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -49,36 +50,60 @@ export default function RegisterPage() {
   const router = useRouter();
   const { toast } = useToast();
 
+  const validateRedirectPath = (raw: string | null): string | null => {
+    if (!raw) return null;
+    const trimmed = raw.trim();
+    return /^\/transfer\?id=[a-zA-Z0-9_-]{8,128}$/.test(trimmed) ? trimmed : null;
+  };
+
   useEffect(() => {
+    let activeInvite: string | null = null;
+    let nextRedirect: string | null = null;
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const invite = params.get('invite');
-      if (invite) {
-        setInviteId(invite);
-        savePendingInvite(invite);
+      nextRedirect = validateRedirectPath(params.get('redirect'));
+      setSafeRedirect(nextRedirect);
+
+      if (invite && isValidInviteToken(invite)) {
+        activeInvite = invite.trim();
+        setInviteId(activeInvite);
+        savePendingInviteToken(activeInvite);
       } else {
-        const pending = getPendingInvite();
-        if (pending) setInviteId(pending);
+        const pending = getPendingInviteToken();
+        if (pending) {
+          activeInvite = pending;
+          setInviteId(pending);
+        }
       }
     }
 
     // Se o usuário já estiver logado e chegou aqui com convite, vincula e redireciona
     if (auth.currentUser) {
-      const currentInvite = inviteId || getPendingInvite();
-      if (currentInvite && currentInvite !== auth.currentUser.uid && firestore) {
-        linkHelperAccount(firestore, currentInvite, {
+      const currentInvite = activeInvite || inviteId || getPendingInviteToken();
+      if (currentInvite && firestore) {
+        acceptHelperInvite(firestore, currentInvite, {
           uid: auth.currentUser.uid,
           email: auth.currentUser.email,
           displayName: auth.currentUser.displayName,
-        }).then(() => {
-          toast({
-            title: "Conectado à congregação!",
-            description: "Você foi vinculado como Servo de Contas (Ajudante).",
-          });
-          router.push("/");
+          emailVerified: auth.currentUser.emailVerified,
+        }).then((res) => {
+          if (res.ok) {
+            toast({
+              title: "Conectado à congregação!",
+              description: "Você foi vinculado como Servo de Contas (Ajudante).",
+            });
+          } else if (res.reason) {
+            toast({
+              variant: "destructive",
+              title: "Convite não aplicado",
+              description: res.reason,
+            });
+          }
+          router.push(nextRedirect || "/");
         });
       } else {
-        router.push("/");
+        router.push(nextRedirect || "/");
       }
     }
   }, [auth.currentUser, firestore, inviteId, router, toast]);
@@ -124,20 +149,29 @@ export default function RegisterPage() {
       }
 
       if (inviteId && firestore) {
-        await linkHelperAccount(firestore, inviteId, {
+        const res = await acceptHelperInvite(firestore, inviteId, {
           uid: userCredential.user.uid,
           email: userCredential.user.email,
           displayName: name,
+          emailVerified: userCredential.user.emailVerified,
         });
-        toast({
-          title: "Conectado à congregação!",
-          description: "Você foi vinculado com sucesso como Servo de Contas (Ajudante).",
-        });
-        router.push("/");
+        if (res.ok) {
+          toast({
+            title: "Conectado à congregação!",
+            description: "Você foi vinculado com sucesso como Servo de Contas (Ajudante).",
+          });
+        } else {
+          toast({
+            variant: "destructive",
+            title: "Convite não aplicado",
+            description: res.reason || "Solicite um novo link ao Secretário.",
+          });
+        }
+        router.push(safeRedirect || "/");
         return;
       }
 
-      router.push("/register/complete");
+      router.push(safeRedirect || "/register/complete");
     } catch (error: any) {
       toast({
         variant: "destructive",
@@ -179,20 +213,29 @@ export default function RegisterPage() {
       }
 
       if (inviteId && firestore) {
-        await linkHelperAccount(firestore, inviteId, {
+        const res = await acceptHelperInvite(firestore, inviteId, {
           uid: result.user.uid,
           email: result.user.email,
           displayName: result.user.displayName,
+          emailVerified: result.user.emailVerified,
         });
-        toast({
-          title: "Conectado à congregação!",
-          description: "Você foi vinculado com sucesso como Servo de Contas (Ajudante).",
-        });
-        router.push("/");
+        if (res.ok) {
+          toast({
+            title: "Conectado à congregação!",
+            description: "Você foi vinculado com sucesso como Servo de Contas (Ajudante).",
+          });
+        } else {
+          toast({
+            variant: "destructive",
+            title: "Convite não aplicado",
+            description: res.reason || "Solicite um novo link ao Secretário.",
+          });
+        }
+        router.push(safeRedirect || "/");
         return;
       }
 
-      router.push("/register/complete");
+      router.push(safeRedirect || "/register/complete");
     } catch (error: any) {
       if (error.code === 'auth/popup-closed-by-user') {
         console.log("Cadastro com Google cancelado pelo usuário.");
@@ -368,7 +411,16 @@ export default function RegisterPage() {
         <CardFooter className="flex flex-col space-y-4">
           <div className="text-center text-sm text-muted-foreground">
             Já tem uma conta?{" "}
-            <Link href={inviteId ? `/login?invite=${inviteId}` : "/login"} className="text-primary hover:underline font-bold">
+            <Link
+              href={
+                inviteId
+                  ? `/login?invite=${encodeURIComponent(inviteId)}`
+                  : safeRedirect
+                  ? `/login?redirect=${encodeURIComponent(safeRedirect)}`
+                  : "/login"
+              }
+              className="text-primary hover:underline font-bold"
+            >
               Faça login
             </Link>
           </div>

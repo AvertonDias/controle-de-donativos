@@ -983,8 +983,13 @@ export function generateAndDownloadLimitBalancePdf(data: LimitBalancePdfData) {
 
   currentY += 3;
 
+  const periodRangeLabel =
+    data.months.length > 0
+      ? ` (${data.months[0].label} a ${data.months[data.months.length - 1].label})`
+      : "";
+
   const summaryBody: string[][] = [
-    ["Soma Bruta das Despesas dos 12 Meses (S-30)", formatCurrency(totalExpensesRaw)],
+    [`Soma Bruta das Despesas dos 12 Meses${periodRangeLabel} (S-30)`, formatCurrency(totalExpensesRaw)],
   ];
 
   if (d1 > 0) {

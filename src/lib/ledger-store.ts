@@ -51,7 +51,9 @@ export function useLedger(selectedDate: Date, userId: string | undefined) {
     );
   }, [firestore, year, month, userId]);
 
+  const queryKey = userId ? `${userId}:${year}:${month}` : '';
   const { data: entries, loading } = useCollection<LedgerEntry>(donationsQuery as any);
+  const safeEntries = useMemo(() => entries || [], [entries]);
 
   const addEntry = (entry: Omit<LedgerEntry, 'id' | 'dailySum'>) => {
     if (!firestore || !userId) return;
@@ -148,11 +150,12 @@ export function useLedger(selectedDate: Date, userId: string | undefined) {
   };
 
   return { 
-    entries: entries || [], 
+    entries: safeEntries, 
     addEntry, 
     updateEntry,
     deleteEntry, 
     confirmEntry,
-    isLoaded: !loading && !!userId
+    isLoaded: !loading && !!userId,
+    loadedForKey: !loading && !!userId ? queryKey : '',
   };
 }

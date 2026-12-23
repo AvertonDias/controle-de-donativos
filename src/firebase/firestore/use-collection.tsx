@@ -23,6 +23,7 @@ export function useCollection<T = DocumentData>(query: Query<T> | null) {
       return;
     }
 
+    setData(null);
     setLoading(true);
     const unsubscribe = onSnapshot(
       query,

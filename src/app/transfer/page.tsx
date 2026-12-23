@@ -53,13 +53,21 @@ function TransferContent() {
   }, [user, newSecretaryName]);
 
   useEffect(() => {
-    if (!firestore || !transferId) {
-      if (!transferId) {
-        setErrorMsg("Identificador de transferência não encontrado na URL.");
-        setLoadingTransfer(false);
-      }
+    if (userLoading) return;
+
+    if (!transferId) {
+      setErrorMsg("Identificador de transferência não encontrado na URL.");
+      setLoadingTransfer(false);
       return;
     }
+
+    if (!user) {
+      // Não lê transfers/{id} sem autenticação (regras fechadas exigem login)
+      setLoadingTransfer(false);
+      return;
+    }
+
+    if (!firestore) return;
 
     const fetchTransfer = async () => {
       try {
@@ -75,22 +83,26 @@ function TransferContent() {
         const data = snap.data() as TransferRequest;
 
         // Verificar expiração
-        if (data.expiresAt && new Date(data.expiresAt) < new Date()) {
+        if (data.status === "pending" && data.expiresAt && new Date(data.expiresAt) < new Date()) {
           setErrorMsg("Este convite de transferência expirou.");
           return;
         }
 
-        setTransferData(data);
+        setTransferData({ ...data, id: snap.id });
       } catch (err: any) {
         console.error("Erro ao carregar transferência:", err);
-        setErrorMsg("Não foi possível carregar os dados desta transferência.");
+        setErrorMsg(
+          err?.code === "permission-denied"
+            ? "Esta conta não tem permissão para acessar este convite de transferência ou o link expirou."
+            : "Não foi possível carregar os dados desta transferência."
+        );
       } finally {
         setLoadingTransfer(false);
       }
     };
 
     fetchTransfer();
-  }, [firestore, transferId]);
+  }, [firestore, transferId, user, userLoading]);
 
   const handleAcceptTransfer = async () => {
     if (!firestore || !user || !transferData) return;
@@ -186,6 +198,54 @@ function TransferContent() {
     );
   }
 
+  if (!user && transferId) {
+    const encodedRedirect = encodeURIComponent(`/transfer?id=${transferId}`);
+    return (
+      <div className="max-w-xl mx-auto my-8 p-4">
+        <Card className="shadow-lg border-primary/20 overflow-hidden">
+          <div className="bg-gradient-to-r from-primary/10 via-primary/5 to-transparent p-5 border-b flex items-center gap-3.5">
+            <div className="p-3 bg-primary text-white rounded-2xl shadow-sm">
+              <ArrowRightLeft className="h-6 w-6" />
+            </div>
+            <div>
+              <h1 className="font-headline text-xl sm:text-2xl font-bold text-foreground">
+                Transferência de Responsabilidade
+              </h1>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Autenticação necessária para visualizar o convite
+              </p>
+            </div>
+          </div>
+          <CardContent className="p-6">
+            <div className="p-5 rounded-xl border border-amber-200 bg-amber-50/70 text-amber-950 space-y-4 text-center">
+              <div className="mx-auto w-10 h-10 rounded-full bg-amber-100 flex items-center justify-center text-amber-700">
+                <Lock className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-base text-amber-900">Acesse sua conta para continuar</h3>
+                <p className="text-xs text-amber-800 mt-1 max-w-sm mx-auto">
+                  Por segurança, entre na sua conta ou crie uma nova conta antes de visualizar e aceitar os dados desta transferência.
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
+                <Button asChild className="rounded-xl font-bold">
+                  <Link href={`/login?redirect=${encodedRedirect}`}>
+                    Entrar na minha conta
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" className="rounded-xl bg-white border-amber-300">
+                  <Link href={`/register?redirect=${encodedRedirect}`}>
+                    Cadastrar nova conta
+                  </Link>
+                </Button>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   if (!transferData) return null;
 
   if (completed) {
@@ -266,6 +326,29 @@ function TransferContent() {
     );
   }
 
+  if (transferData.status === "in_progress" && transferData.completedByUserId !== user?.uid) {
+    return (
+      <div className="max-w-md mx-auto my-12 p-4">
+        <Card className="border-amber-200 shadow-sm">
+          <CardHeader className="text-center">
+            <div className="mx-auto w-12 h-12 rounded-full bg-amber-100 flex items-center justify-center text-amber-700 mb-2">
+              <Loader2 className="h-6 w-6 animate-spin" />
+            </div>
+            <CardTitle className="text-xl">Transferência em Andamento</CardTitle>
+            <CardDescription>
+              Este convite já está sendo processado por outro usuário. Aguarde ou solicite um novo link ao Secretário.
+            </CardDescription>
+          </CardHeader>
+          <CardFooter className="pt-2 flex justify-center">
+            <Button asChild variant="outline" className="rounded-xl">
+              <Link href="/">Ir para o aplicativo</Link>
+            </Button>
+          </CardFooter>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-xl mx-auto my-8 p-4">
       <Card className="shadow-lg border-primary/20 overflow-hidden">
@@ -312,12 +395,12 @@ function TransferContent() {
               </div>
               <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2">
                 <Button asChild className="rounded-xl font-bold">
-                  <Link href={`/login?redirect=/transfer?id=${transferId}`}>
+                  <Link href={`/login?redirect=${encodeURIComponent(`/transfer?id=${transferId || ""}`)}`}>
                     Entrar na minha conta
                   </Link>
                 </Button>
                 <Button asChild variant="outline" className="rounded-xl bg-white border-amber-300">
-                  <Link href={`/register?redirect=/transfer?id=${transferId}`}>
+                  <Link href={`/register?redirect=${encodeURIComponent(`/transfer?id=${transferId || ""}`)}`}>
                     Cadastrar nova conta
                   </Link>
                 </Button>

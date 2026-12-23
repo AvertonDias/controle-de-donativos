@@ -22,8 +22,16 @@ function normalizePrivateKey(rawKey?: string): string {
   return key.replace(/\\n/g, '\n').trim();
 }
 
+function getFirebaseProjectId(): string {
+  return (
+    process.env.ID_DO_PROJETO_FIREBASE?.trim() ||
+    process.env.FIREBASE_PROJECT_ID?.trim() ||
+    ''
+  );
+}
+
 export function isAdminConfigured(): boolean {
-  const projectId = process.env.FIREBASE_PROJECT_ID?.trim();
+  const projectId = getFirebaseProjectId();
   const clientEmail = process.env.FIREBASE_CLIENT_EMAIL?.trim();
   const privateKey = normalizePrivateKey(process.env.FIREBASE_PRIVATE_KEY);
   return Boolean(projectId && clientEmail && privateKey.includes('BEGIN PRIVATE KEY'));
@@ -42,7 +50,7 @@ export async function getAdminServices(): Promise<FirebaseAdminServices | null> 
       import('firebase-admin/messaging'),
     ]);
 
-    const projectId = process.env.FIREBASE_PROJECT_ID!.trim();
+    const projectId = getFirebaseProjectId();
     const clientEmail = process.env.FIREBASE_CLIENT_EMAIL!.trim();
     const privateKey = normalizePrivateKey(process.env.FIREBASE_PRIVATE_KEY);
 

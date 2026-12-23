@@ -153,3 +153,16 @@ export async function scheduleNativeNotification({
     return false;
   }
 }
+
+/**
+ * Cancela uma notificação nativa agendada pelo ID numérico.
+ */
+export async function cancelNativeNotification(id: number): Promise<void> {
+  if (!isNativeApp()) return;
+  try {
+    await LocalNotifications.cancel({ notifications: [{ id }] });
+  } catch {
+    // Ignora caso a notificação não exista ou já tenha sido entregue
+  }
+}
+

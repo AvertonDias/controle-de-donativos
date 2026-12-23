@@ -165,7 +165,7 @@ export default function LimitBalancePage() {
       setStartMonth(localStorage.getItem("lb_startMonth") || format(prevMonth, "yyyy-MM"));
       setApprovedAmount(localStorage.getItem("lb_approvedAmount") || "");
       setApprovalDate(localStorage.getItem("lb_approvalDate") || format(new Date(), "yyyy-MM-dd"));
-      setReferenceYear(localStorage.getItem("lb_referenceYear") || new Date().getFullYear().toString());
+      setReferenceYear(localStorage.getItem("lb_referenceYear") || prevMonth.getFullYear().toString());
       setServiceCommitteeNotes(localStorage.getItem("lb_serviceCommitteeNotes") || "");
     } catch (e) {
       console.error("Erro ao carregar localStorage", e);
@@ -903,9 +903,16 @@ export default function LimitBalancePage() {
             <Card className="shadow-sm border-slate-200">
               <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3">
                 <div>
-                  <CardTitle className="text-base font-semibold">
-                    Ajustes Previstos nas Despesas (Valor B)
-                  </CardTitle>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <CardTitle className="text-base font-semibold">
+                      Ajustes Previstos nas Despesas (Valor B)
+                    </CardTitle>
+                    {months.length > 0 && (
+                      <span className="text-[11px] font-bold text-amber-800 bg-amber-100/80 border border-amber-200 px-2 py-0.5 rounded-full capitalize">
+                        Base: {months[0].label} a {months[11].label}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Adicione os ajustes previstos com descrição, valor anual e se representa aumento (+) ou redução (-).
                   </p>
@@ -1075,8 +1082,8 @@ export default function LimitBalancePage() {
                   <div className="text-2xl font-bold text-slate-800 mt-1">
                     {formatCurrency(A)}
                   </div>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    Últimos 12 meses deduzidos
+                  <p className="text-xs text-muted-foreground mt-1 capitalize">
+                    12 meses fechados ({months[0]?.label} a {months[11]?.label})
                   </p>
                 </CardContent>
               </Card>
@@ -1170,9 +1177,16 @@ export default function LimitBalancePage() {
               <CardHeader className="border-b bg-slate-50/80 pb-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <CardTitle className="text-lg font-bold text-slate-900">
-                      Registro de Aprovação Permanente do Saldo Limite
-                    </CardTitle>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <CardTitle className="text-lg font-bold text-slate-900">
+                        Registro de Aprovação Permanente do Saldo Limite
+                      </CardTitle>
+                      {months.length > 0 && (
+                        <span className="text-[11px] font-bold text-primary bg-primary/10 border border-primary/20 px-2 py-0.5 rounded-full capitalize">
+                          {months[0].label} a {months[11].label}
+                        </span>
+                      )}
+                    </div>
                     <p className="text-xs text-muted-foreground mt-0.5">
                       Documento a ser assinado pela Comissão de Serviço e mantido na pasta de aprovações permanentes (S-27b parágrafo 8)
                     </p>
@@ -1314,7 +1328,7 @@ export default function LimitBalancePage() {
           {/* Tabela de Memória de Cálculo dos 12 meses */}
           <div className="mb-6">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-800 mb-2">
-              1. Memória de Cálculo — Despesas dos Últimos 12 Meses (S-30)
+              1. Memória de Cálculo — Despesas dos Últimos 12 Meses Fechados ({months[0]?.label} a {months[11]?.label} • S-30)
             </h3>
 
             {/* Cards no celular (não impresso) */}

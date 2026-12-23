@@ -29,7 +29,7 @@ import { checkAndTriggerRecentReceiptReminders, requestNotificationPermission } 
 import { registerDevicePushToken } from "@/lib/fcm-client";
 import { NotificationPermissionBanner } from "@/components/notification-permission-banner";
 import { DashboardTour, QuickTourButton } from "@/components/dashboard-tour";
-import { useTeamMembership, linkHelperAccount, getPendingInvite, getStoredLinkedSecretary, clearPendingInvite } from "@/lib/team-store";
+import { useTeamMembership, acceptHelperInvite, getPendingInviteToken, getStoredLinkedSecretary, clearPendingInviteToken, isValidInviteToken } from "@/lib/team-store";
 import { getStoredRole } from "@/lib/role-store";
 import { useToast } from "@/hooks/use-toast";
 import { CheckCircle2, Clock, Building, AlertTriangle } from "lucide-react";
@@ -57,16 +57,16 @@ export default function Home() {
   const firebaseApp = useFirebaseApp();
   const { isHelper, effectiveUserId, effectiveRole, congregationName: membershipCongregation, loading: teamLoading } = useTeamMembership(user?.uid);
   const storedSecImmediate = user?.uid ? getStoredLinkedSecretary(user.uid) : null;
-  const pendingInvImmediate = getPendingInvite();
-  const targetUserId = (effectiveUserId && effectiveUserId !== user?.uid) 
-    ? effectiveUserId 
-    : (storedSecImmediate && storedSecImmediate !== user?.uid 
-        ? storedSecImmediate 
-        : (pendingInvImmediate && pendingInvImmediate !== user?.uid ? pendingInvImmediate : user?.uid));
+  const targetUserId = (effectiveUserId && effectiveUserId !== user?.uid)
+    ? effectiveUserId
+    : (storedSecImmediate && storedSecImmediate !== user?.uid
+        ? storedSecImmediate
+        : user?.uid);
 
   const { settings, loading: settingsLoading } = useUserSettings(targetUserId);
+  const attemptedInviteRef = React.useRef<string | null>(null);
 
-  // Detecta se o usuário entrou pelo link de convite ou tem convite pendente
+  // Detecta se o usuário entrou pelo link de convite ou tem token de convite pendente
   React.useEffect(() => {
     if (!user || !firestore) return;
 
@@ -76,37 +76,58 @@ export default function Home() {
       const params = new URLSearchParams(window.location.search);
       const urlInvite = params.get('invite');
       if (urlInvite) {
-        inviteToConnect = urlInvite;
+        inviteToConnect = urlInvite.trim();
         fromUrl = true;
       }
     }
     if (!inviteToConnect) {
-      inviteToConnect = getPendingInvite();
+      inviteToConnect = getPendingInviteToken();
     }
 
-    if (inviteToConnect && inviteToConnect !== user.uid) {
-      linkHelperAccount(firestore, inviteToConnect, {
-        uid: user.uid,
-        email: user.email,
-        displayName: user.displayName,
-      }).then((success) => {
-        if (success) {
-          toast({
-            title: "Vinculado à congregação!",
-            description: "Você foi conectado com sucesso como Servo de Contas (Ajudante).",
-          });
-        }
-      });
-      clearPendingInvite();
-      if (fromUrl && typeof window !== 'undefined' && window.history.replaceState) {
-        window.history.replaceState({}, document.title, window.location.pathname);
-      }
+    if (!inviteToConnect) return;
+
+    if (fromUrl && typeof window !== 'undefined' && window.history.replaceState) {
+      window.history.replaceState({}, document.title, window.location.pathname);
     }
+
+    const attemptKey = `${user.uid}:${inviteToConnect}`;
+    if (attemptedInviteRef.current === attemptKey) return;
+    attemptedInviteRef.current = attemptKey;
+
+    if (!isValidInviteToken(inviteToConnect)) {
+      clearPendingInviteToken();
+      toast({
+        variant: "destructive",
+        title: "Convite antigo ou inválido",
+        description: "Solicite um novo link de convite seguro ao Secretário.",
+      });
+      return;
+    }
+
+    acceptHelperInvite(firestore, inviteToConnect, {
+      uid: user.uid,
+      email: user.email,
+      displayName: user.displayName,
+      emailVerified: user.emailVerified,
+    }).then((res) => {
+      if (res.ok) {
+        toast({
+          title: "Vinculado à congregação!",
+          description: "Você foi conectado com sucesso como Servo de Contas (Ajudante).",
+        });
+      } else if (res.reason) {
+        toast({
+          variant: "destructive",
+          title: "Não foi possível aceitar o convite",
+          description: res.reason,
+        });
+      }
+    });
   }, [user, firestore, toast]);
 
   const role = effectiveRole as ('secretary' | 'accounts_servant'); // 'accounts_servant' ou 'secretary'
   const isSecretary = role === 'secretary';
-  const isAnyHelper = isHelper || role === 'accounts_servant' || Boolean(storedSecImmediate && storedSecImmediate !== user?.uid) || Boolean(pendingInvImmediate && pendingInvImmediate !== user?.uid);
+  const isAnyHelper = isHelper || role === 'accounts_servant' || Boolean(storedSecImmediate && storedSecImmediate !== user?.uid);
 
   const isTeamMode = settings.workMode === 'team' || isAnyHelper;
 
@@ -155,7 +176,7 @@ export default function Home() {
     });
   }, [user?.uid, firebaseApp, firestore]);
 
-  const { entries, addEntry, updateEntry, deleteEntry, confirmEntry, isLoaded } = useLedger(selectedMonth, targetUserId);
+  const { entries, addEntry, updateEntry, deleteEntry, confirmEntry, isLoaded, loadedForKey } = useLedger(selectedMonth, targetUserId);
   const { jwData, updateJwDonate } = useJwDonate(selectedMonth, targetUserId);
 
   // Escuta notificações enviadas pela outra parte da equipe em tempo real
@@ -244,18 +265,36 @@ export default function Home() {
       router.push("/login");
     } else if (!userLoading && user && !settingsLoading && !teamLoading && settings) {
       const storedSec = getStoredLinkedSecretary(user.uid);
-      const pendingInv = getPendingInvite();
-      const isAnyHelper = isHelper || Boolean(storedSec && storedSec !== user.uid) || Boolean(pendingInv && pendingInv !== user.uid);
+      const isAnyHelperCheck = isHelper || Boolean(storedSec && storedSec !== user.uid);
 
       // Se não for ajudante de outra congregação, exige os 2 dias de reunião configurados
-      if (!isAnyHelper && (!settings.meetingDays || settings.meetingDays.length < 2)) {
+      if (!isAnyHelperCheck && (!settings.meetingDays || settings.meetingDays.length < 2)) {
         router.push("/register/complete");
       }
     }
   }, [user, userLoading, settings, settingsLoading, teamLoading, isHelper, router]);
 
   React.useEffect(() => {
-    if (!isLoaded || !settings || !firestore || !targetUserId) return;
+    const expectedKey = targetUserId
+      ? `${targetUserId}:${selectedMonth.getFullYear()}:${String(selectedMonth.getMonth() + 1).padStart(2, '0')}`
+      : '';
+
+    if (
+      userLoading ||
+      !user ||
+      teamLoading ||
+      settingsLoading ||
+      !isLoaded ||
+      !expectedKey ||
+      loadedForKey !== expectedKey ||
+      !settings ||
+      !firestore ||
+      !targetUserId
+    ) {
+      return;
+    }
+
+    if (!settings.meetingDays || settings.meetingDays.length === 0) return;
 
     let isCancelled = false;
     let cleanupFn: (() => void) | undefined;
@@ -267,7 +306,11 @@ export default function Home() {
       selectedMonth,
       settings.receiptRemindersEnabled ?? true,
       settings.reminderTime || "11:00",
-      settings.meetingDays || [4, 6]
+      settings.meetingDays,
+      {
+        subscriberUid: user.uid,
+        acceptedTermsAt: settings.acceptedTermsAt,
+      }
     ).then((cleanup) => {
       if (isCancelled) {
         cleanup();
@@ -280,7 +323,19 @@ export default function Home() {
       isCancelled = true;
       if (cleanupFn) cleanupFn();
     };
-  }, [entries, isLoaded, settings, firestore, targetUserId, selectedMonth]);
+  }, [
+    entries,
+    isLoaded,
+    loadedForKey,
+    userLoading,
+    user,
+    teamLoading,
+    settingsLoading,
+    settings,
+    firestore,
+    targetUserId,
+    selectedMonth,
+  ]);
 
   const filteredTotals = React.useMemo(() => {
     return entries.reduce(

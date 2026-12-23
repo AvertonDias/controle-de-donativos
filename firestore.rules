@@ -2,9 +2,745 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // Segurança padrão: nega tudo que não for explicitamente autorizado abaixo
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if false;
+    }
+
+    // ==================== HELPERS GLOBAIS ====================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMonthDocId(id) {
+      return id is string && id.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
+    }
+
+    function isValidDateStr(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field) {
+      return !(field in data) || (data[field] is number && data[field] >= 0 && data[field] <= 1000000000);
+    }
+
+    function isEmailMatchingVerified(expectedEmail) {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == expectedEmail.lower();
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Verifica vínculo ativo de ajudante a partir de documentos controlados pelo secretário.
+    // 1) Novo modelo: users/{secretaryId}/teamMembers/{helperUid} com status == 'active'.
+    // 2) Compatibilidade com vínculos já existentes antes da migração:
+    //    users/{secretaryId}/settings/general.helperId == request.auth.uid.
+    //    (Nenhum terceiro consegue alterar settings/general sem um convite válido em writeBatch atômico.)
+    function isActiveHelper(secretaryId) {
+      return isSignedIn()
+        && request.auth.uid != secretaryId
+        && (
+          (
+            exists(/databases/$(database)/documents/users/$(secretaryId)/teamMembers/$(request.auth.uid))
+            && get(/databases/$(database)/documents/users/$(secretaryId)/teamMembers/$(request.auth.uid)).data.status == 'active'
+            && get(/databases/$(database)/documents/users/$(secretaryId)/teamMembers/$(request.auth.uid)).data.secretaryId == secretaryId
+            && get(/databases/$(database)/documents/users/$(secretaryId)/teamMembers/$(request.auth.uid)).data.helperId == request.auth.uid
+          )
+          || (
+            !exists(/databases/$(database)/documents/users/$(secretaryId)/teamMembers/$(request.auth.uid))
+            && exists(/databases/$(database)/documents/users/$(secretaryId)/settings/general)
+            && get(/databases/$(database)/documents/users/$(secretaryId)/settings/general).data.helperId == request.auth.uid
+          )
+        );
+    }
+
+    function canReadSecretaryData(secretaryId) {
+      return isOwner(secretaryId) || isActiveHelper(secretaryId);
+    }
+
+    function isInviteEmailAllowed(inviteData) {
+      return !('invitedEmail' in inviteData)
+        || inviteData.invitedEmail == ''
+        || isEmailMatchingVerified(inviteData.invitedEmail);
+    }
+
+    function isAcceptedInviteInCurrentBatch(secretaryId, inviteId) {
+      return isValidId(inviteId)
+        && inviteId.size() >= 32
+        && exists(/databases/$(database)/documents/invites/$(inviteId))
+        && get(/databases/$(database)/documents/invites/$(inviteId)).data.secretaryId == secretaryId
+        && get(/databases/$(database)/documents/invites/$(inviteId)).data.status == 'pending'
+        && request.time < get(/databases/$(database)/documents/invites/$(inviteId)).data.expiresAt
+        && isInviteEmailAllowed(get(/databases/$(database)/documents/invites/$(inviteId)).data)
+        && getAfter(/databases/$(database)/documents/invites/$(inviteId)).data.status == 'accepted'
+        && getAfter(/databases/$(database)/documents/invites/$(inviteId)).data.acceptedByUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/invites/$(inviteId)).data.secretaryId == secretaryId;
+    }
+
+    function isAuthorizedTransferRecipient(fromSecretaryId) {
+      return isSignedIn()
+        && request.auth.uid != fromSecretaryId
+        && exists(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general)
+        && get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.activeTransferId is string
+        && get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.activeTransferId.size() >= 32
+        && exists(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.activeTransferId))
+        && get(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.activeTransferId)).data.fromSecretaryId == fromSecretaryId
+        && get(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.activeTransferId)).data.status == 'in_progress'
+        && get(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.activeTransferId)).data.completedByUserId == request.auth.uid
+        && request.time < get(/databases/$(database)/documents/transfers/$(get(/databases/$(database)/documents/users/$(fromSecretaryId)/settings/general).data.activeTransferId)).data.completedAtServer + duration.value(15, 'm');
+    }
+
+    function isCompletingTransferInCurrentBatch(fromSecretaryId) {
+      let tid = existing().activeTransferId;
+      return isSignedIn()
+        && request.auth.uid != fromSecretaryId
+        && tid is string
+        && tid.size() >= 32
+        && exists(/databases/$(database)/documents/transfers/$(tid))
+        && get(/databases/$(database)/documents/transfers/$(tid)).data.fromSecretaryId == fromSecretaryId
+        && get(/databases/$(database)/documents/transfers/$(tid)).data.status == 'in_progress'
+        && get(/databases/$(database)/documents/transfers/$(tid)).data.completedByUserId == request.auth.uid
+        && request.time < get(/databases/$(database)/documents/transfers/$(tid)).data.completedAtServer + duration.value(15, 'm')
+        && getAfter(/databases/$(database)/documents/transfers/$(tid)).data.status == 'completed'
+        && getAfter(/databases/$(database)/documents/transfers/$(tid)).data.completedByUserId == request.auth.uid;
+    }
+
+    // ==================== VALIDAÇÕES DE ESQUEMA ====================
+
+    function isValidSettings(data) {
+      return isOptionalString(data, 'secretaryName', 150)
+        && isOptionalString(data, 'accountsServantName', 150)
+        && isOptionalString(data, 'congregationName', 150)
+        && isOptionalString(data, 'acceptedTermsAt', 64)
+        && isOptionalString(data, 'acceptedTermsVersion', 64)
+        && isOptionalString(data, 'reminderTime', 10)
+        && isOptionalString(data, 'helperId', 128)
+        && isOptionalString(data, 'helperEmail', 200)
+        && isOptionalString(data, 'helperName', 150)
+        && isOptionalString(data, 'helperConnectedAt', 64)
+        && isOptionalString(data, 'inviteCode', 128)
+        && isOptionalString(data, 'activeInviteToken', 128)
+        && isOptionalString(data, 'activeTransferId', 128)
+        && isOptionalString(data, 'activeTransferCreatedAt', 64)
+        && isOptionalString(data, 'transferredToId', 128)
+        && isOptionalString(data, 'transferredToName', 150)
+        && isOptionalString(data, 'transferredAt', 64)
+        && isOptionalString(data, 'transferredFromSecretaryId', 128)
+        && (!('workMode' in data) || data.workMode in ['solo', 'team'])
+        && (!('receiptRemindersEnabled' in data) || data.receiptRemindersEnabled is bool)
+        && (!('responsibilityTransferred' in data) || data.responsibilityTransferred is bool)
+        && (!('meetingDays' in data) || (data.meetingDays is list && data.meetingDays.size() <= 7));
+    }
+
+    function isValidDonationEntry(data) {
+      return data.keys().hasAll(['date', 'worldwideWork', 'congregation', 'dailySum'])
+        && data.keys().hasOnly([
+          'date', 'dueDate', 'worldwideWork', 'congregation', 'dailySum',
+          'observations', 'createdAt', 'status', 'createdByRole', 'createdByName',
+          'confirmedAt', 'confirmedBy', 'filledBy', 'checkedBy', 'entryType'
+        ])
+        && isValidDateStr(data.date)
+        && isOptionalString(data, 'dueDate', 32)
+        && data.worldwideWork is number && data.worldwideWork >= 0 && data.worldwideWork <= 1000000000
+        && data.congregation is number && data.congregation >= 0 && data.congregation <= 1000000000
+        && data.dailySum is number && data.dailySum >= 0 && data.dailySum <= 2000000000
+        && isOptionalString(data, 'observations', 2000)
+        && (!('createdAt' in data) || data.createdAt is timestamp)
+        && (!('status' in data) || data.status in ['pending', 'confirmed'])
+        && (!('createdByRole' in data) || data.createdByRole in ['secretary', 'accounts_servant'])
+        && isOptionalString(data, 'createdByName', 150)
+        && isOptionalString(data, 'confirmedAt', 64)
+        && isOptionalString(data, 'confirmedBy', 150)
+        && isOptionalString(data, 'filledBy', 150)
+        && isOptionalString(data, 'checkedBy', 150)
+        && (!('entryType' in data) || data.entryType in ['values', 'observation_only']);
+    }
+
+    function isValidElectronicTransfer(data) {
+      return data.keys().hasOnly([
+          'monthlyAmount', 'notes', 'updatedAt', 'updatedByRole', 'updatedByName'
+        ])
+        && isOptionalNumber(data, 'monthlyAmount')
+        && isOptionalString(data, 'notes', 2000)
+        && isOptionalString(data, 'updatedAt', 64)
+        && (!('updatedByRole' in data) || data.updatedByRole in ['secretary', 'accounts_servant'])
+        && isOptionalString(data, 'updatedByName', 150);
+    }
+
+    function isValidJwDonateMonth(data) {
+      return data.keys().hasOnly([
+          'monthlyAmount', 'withdrawalAmount', 'notes', 'withdrawalNotes', 'updatedAt', 'updatedBy'
+        ])
+        && isOptionalNumber(data, 'monthlyAmount')
+        && isOptionalNumber(data, 'withdrawalAmount')
+        && isOptionalString(data, 'notes', 2000)
+        && isOptionalString(data, 'withdrawalNotes', 2000)
+        && isOptionalString(data, 'updatedAt', 64)
+        && isOptionalString(data, 'updatedBy', 150);
+    }
+
+    function isValidJwDonateConfig(data) {
+      return data.keys().hasOnly(['baseBalance', 'startMonth', 'updatedAt'])
+        && (!('baseBalance' in data) || (data.baseBalance is number && data.baseBalance >= -1000000000 && data.baseBalance <= 1000000000))
+        && isOptionalString(data, 'startMonth', 10)
+        && isOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidTeamNotification(data, targetUserId) {
+      return data.keys().hasAll(['targetUserId', 'toRole', 'fromRole', 'fromName', 'type', 'title', 'message', 'date', 'createdTimestamp'])
+        && data.keys().hasOnly([
+          'targetUserId', 'toRole', 'fromRole', 'fromName', 'type',
+          'title', 'message', 'entryId', 'date', 'dailySum', 'createdTimestamp', 'createdAt'
+        ])
+        && data.targetUserId == targetUserId
+        && data.toRole in ['secretary', 'accounts_servant']
+        && data.fromRole in ['secretary', 'accounts_servant']
+        && data.fromName is string && data.fromName.size() <= 150
+        && data.type in ['entry_created', 'entry_confirmed']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+        && isOptionalString(data, 'entryId', 128)
+        && data.date is string && data.date.size() <= 32
+        && isOptionalNumber(data, 'dailySum')
+        && data.createdTimestamp is number
+        && (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function isValidFcmToken(data, userId) {
+      return data.keys().hasAll(['token', 'userId', 'platform', 'updatedAt'])
+        && data.keys().hasOnly(['token', 'userId', 'platform', 'updatedAt'])
+        && data.token is string && data.token.size() >= 10 && data.token.size() <= 4096
+        && data.userId == userId
+        && data.platform is string && data.platform.size() <= 32
+        && data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidSentReminder(data, dateId) {
+      return data.keys().hasAll(['dateStr', 'targetUserId', 'sentAt'])
+        && data.keys().hasOnly(['dateStr', 'targetUserId', 'sentAt'])
+        && data.dateStr == dateId
+        && data.targetUserId is string && data.targetUserId.size() >= 1 && data.targetUserId.size() <= 128
+        && data.sentAt is string && data.sentAt.size() <= 64;
+    }
+
+    function isValidInviteCreate(data, inviteId) {
+      return data.keys().hasAll(['id', 'secretaryId', 'status', 'createdAt', 'createdAtServer', 'expiresAt'])
+        && data.keys().hasOnly([
+          'id', 'secretaryId', 'congregationName', 'invitedEmail',
+          'status', 'createdAt', 'createdAtServer', 'expiresAt', 'expiresAtIso'
+        ])
+        && data.id == inviteId
+        && data.secretaryId == request.auth.uid
+        && data.status == 'pending'
+        && isOptionalString(data, 'congregationName', 150)
+        && isOptionalString(data, 'invitedEmail', 200)
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.createdAtServer == request.time
+        && data.expiresAt is timestamp
+        && data.expiresAt > request.time
+        && data.expiresAt <= request.time + duration.value(8, 'd')
+        && isOptionalString(data, 'expiresAtIso', 64);
+    }
+
+    function isValidTransferCreate(data, transferId) {
+      return data.keys().hasAll(['id', 'fromSecretaryId', 'fromSecretaryName', 'status', 'createdAt', 'expiresAt', 'expiresAtServer'])
+        && data.keys().hasOnly([
+          'id', 'fromSecretaryId', 'fromSecretaryName', 'fromSecretaryEmail',
+          'congregationName', 'helperName', 'targetHelperId',
+          'status', 'createdAt', 'expiresAt', 'expiresAtServer'
+        ])
+        && data.id == transferId
+        && data.fromSecretaryId == request.auth.uid
+        && data.fromSecretaryName is string && data.fromSecretaryName.size() <= 150
+        && isOptionalString(data, 'fromSecretaryEmail', 200)
+        && isOptionalString(data, 'congregationName', 150)
+        && isOptionalString(data, 'helperName', 150)
+        && isOptionalString(data, 'targetHelperId', 128)
+        && data.status == 'pending'
+        && data.createdAt is string && data.createdAt.size() <= 64
+        && data.expiresAt is string && data.expiresAt.size() <= 64
+        && data.expiresAtServer is timestamp
+        && data.expiresAtServer > request.time
+        && data.expiresAtServer <= request.time + duration.value(8, 'd');
+    }
+
+    // ==================== COLEÇÃO: users/{userId} ====================
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create, update, delete: if isOwner(userId) && isValidId(userId);
+
+      // Configurações gerais da congregação (inclui helperId para compatibilidade de exibição)
+      match /settings/{settingId} {
+        allow get: if settingId == 'general'
+          && (canReadSecretaryData(userId) || isAuthorizedTransferRecipient(userId));
+        allow list: if false;
+        allow create: if isOwner(userId) && settingId == 'general' && isValidSettings(incoming());
+        allow update: if settingId == 'general' && isValidSettings(incoming()) && (
+          isOwner(userId)
+          || (
+            // Aceite atômico de convite válido: só permite definir o próprio helperId
+            isSignedIn()
+            && request.auth.uid != userId
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'helperId', 'helperEmail', 'helperName', 'helperConnectedAt', 'workMode', 'activeInviteToken'
+            ])
+            && incoming().helperId == request.auth.uid
+            && incoming().workMode == 'team'
+            && incoming().activeInviteToken == ''
+            && existsAfter(/databases/$(database)/documents/users/$(userId)/teamMembers/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/users/$(userId)/teamMembers/$(request.auth.uid)).data.status == 'active'
+            && getAfter(/databases/$(database)/documents/users/$(userId)/teamMembers/$(request.auth.uid)).data.inviteId is string
+            && isAcceptedInviteInCurrentBatch(
+              userId,
+              getAfter(/databases/$(database)/documents/users/$(userId)/teamMembers/$(request.auth.uid)).data.inviteId
+            )
+          )
+          || (
+            // Finalização atômica de transferência de responsabilidade
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'responsibilityTransferred', 'transferredToId', 'transferredToName', 'transferredAt', 'activeTransferId'
+            ])
+            && incoming().responsibilityTransferred == true
+            && incoming().transferredToId == request.auth.uid
+            && incoming().activeTransferId == ''
+            && isCompletingTransferInCurrentBatch(userId)
+          )
+        );
+        allow delete: if isOwner(userId) && settingId == 'general';
+      }
+
+      // Vínculo de equipe armazenado sob o secretário (fonte verificável de acesso)
+      match /teamMembers/{memberId} {
+        allow get: if isOwner(userId) || isOwner(memberId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(memberId) && (
+          (
+            isOwner(userId)
+            && memberId != userId
+            && incoming().secretaryId == userId
+            && incoming().helperId == memberId
+            && incoming().role == 'accounts_servant'
+            && incoming().status in ['active', 'revoked']
+          )
+          || (
+            isOwner(memberId)
+            && memberId != userId
+            && incoming().keys().hasAll(['secretaryId', 'helperId', 'inviteId', 'role', 'status', 'helperEmail', 'helperName', 'connectedAt', 'updatedAt'])
+            && incoming().keys().hasOnly(['secretaryId', 'helperId', 'inviteId', 'role', 'status', 'helperEmail', 'helperName', 'connectedAt', 'updatedAt'])
+            && incoming().secretaryId == userId
+            && incoming().helperId == request.auth.uid
+            && incoming().role == 'accounts_servant'
+            && incoming().status == 'active'
+            && isOptionalString(incoming(), 'helperEmail', 200)
+            && isOptionalString(incoming(), 'helperName', 150)
+            && incoming().connectedAt is string && incoming().connectedAt.size() <= 64
+            && incoming().updatedAt == request.time
+            && isAcceptedInviteInCurrentBatch(userId, incoming().inviteId)
+          )
+        );
+        allow update: if isValidId(memberId) && (
+          (
+            isOwner(userId)
+            && memberId != userId
+            && incoming().secretaryId == userId
+            && incoming().helperId == memberId
+            && incoming().status in ['active', 'revoked']
+          )
+          || (
+            // Re-aceite por um ajudante previamente revogado usando novo convite válido
+            isOwner(memberId)
+            && memberId != userId
+            && existing().status == 'revoked'
+            && incoming().secretaryId == userId
+            && incoming().helperId == request.auth.uid
+            && incoming().role == 'accounts_servant'
+            && incoming().status == 'active'
+            && incoming().updatedAt == request.time
+            && isAcceptedInviteInCurrentBatch(userId, incoming().inviteId)
+          )
+        );
+        allow delete: if isOwner(userId);
+      }
+
+      // Membership do próprio usuário (nunca concede acesso sozinho e não aceita troca livre de secretaryId)
+      match /membership/{membershipId} {
+        allow get: if isOwner(userId) && membershipId == 'team';
+        allow list: if false;
+        allow create: if membershipId == 'team' && (
+          (
+            isOwner(userId)
+            && isOptionalString(incoming(), 'secretaryId', 128)
+            && isOptionalString(incoming(), 'inviteId', 128)
+            && isOptionalString(incoming(), 'congregationName', 150)
+            && isOptionalString(incoming(), 'helperEmail', 200)
+            && isOptionalString(incoming(), 'helperName', 150)
+            && isOptionalString(incoming(), 'connectedAt', 64)
+            && (!('role' in incoming()) || incoming().role in ['secretary', 'accounts_servant', 'secretary_emeritus'])
+            && (
+              !('secretaryId' in incoming())
+              || incoming().secretaryId == ''
+              || (
+                incoming().secretaryId != userId
+                && 'inviteId' in incoming()
+                && isAcceptedInviteInCurrentBatch(incoming().secretaryId, incoming().inviteId)
+              )
+            )
+          )
+          || (
+            // Transferência concluída pelo novo secretário
+            isAuthorizedTransferRecipient(userId)
+            && (
+              (
+                incoming().transferredTo == request.auth.uid
+                && incoming().role == 'secretary_emeritus'
+                && incoming().secretaryId == ''
+              )
+              || (
+                incoming().secretaryId == request.auth.uid
+                && incoming().role == 'accounts_servant'
+                && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/teamMembers/$(userId))
+                && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/teamMembers/$(userId)).data.status == 'active'
+              )
+            )
+          )
+        );
+        allow update: if membershipId == 'team' && (
+          (
+            // Próprio usuário só pode desvincular (secretaryId == '') ou vincular mediante convite aceito neste batch
+            isOwner(userId)
+            && isOptionalString(incoming(), 'secretaryId', 128)
+            && isOptionalString(incoming(), 'inviteId', 128)
+            && isOptionalString(incoming(), 'congregationName', 150)
+            && isOptionalString(incoming(), 'helperEmail', 200)
+            && isOptionalString(incoming(), 'helperName', 150)
+            && isOptionalString(incoming(), 'connectedAt', 64)
+            && isOptionalString(incoming(), 'revokedAt', 64)
+            && (!('role' in incoming()) || incoming().role in ['secretary', 'accounts_servant', 'secretary_emeritus'])
+            && (
+              !('secretaryId' in incoming())
+              || incoming().secretaryId == ''
+              || (('secretaryId' in existing()) && incoming().secretaryId == existing().secretaryId)
+              || (
+                incoming().secretaryId != userId
+                && 'inviteId' in incoming()
+                && isAcceptedInviteInCurrentBatch(incoming().secretaryId, incoming().inviteId)
+              )
+            )
+          )
+          || (
+            // Secretário atual pode atualizar nome da congregação ou desvincular o próprio ajudante
+            isSignedIn()
+            && existing().secretaryId == request.auth.uid
+            && (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['congregationName'])
+                && isOptionalString(incoming(), 'congregationName', 150)
+              )
+              || (
+                incoming().diff(existing()).affectedKeys().hasOnly(['secretaryId', 'role', 'revokedAt'])
+                && incoming().secretaryId == ''
+                && incoming().role == 'secretary'
+                && isOptionalString(incoming(), 'revokedAt', 64)
+              )
+            )
+          )
+          || (
+            // Novo secretário atualizando membership do antigo secretário durante transferência autorizada
+            isAuthorizedTransferRecipient(userId)
+            && (
+              (
+                incoming().secretaryId == request.auth.uid
+                && incoming().role == 'accounts_servant'
+                && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/teamMembers/$(userId))
+                && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)/teamMembers/$(userId)).data.status == 'active'
+              )
+              || (
+                incoming().secretaryId == ''
+                && incoming().role == 'secretary_emeritus'
+                && incoming().transferredTo == request.auth.uid
+              )
+            )
+          )
+        );
+        allow delete: if isOwner(userId) && membershipId == 'team';
+      }
+
+      // Lançamentos de donativos físicos: users/{userId}/donations/{year}/months/{month}/entries/{entryId}
+      match /donations/{year}/months/{month}/entries/{entryId} {
+        allow get: if isValidId(entryId)
+          && (canReadSecretaryData(userId) || isAuthorizedTransferRecipient(userId));
+        allow list: if canReadSecretaryData(userId) || isAuthorizedTransferRecipient(userId);
+        allow create: if isValidId(entryId)
+          && year.matches('^[0-9]{4}$')
+          && month.matches('^(0[1-9]|1[0-2])$')
+          && isValidDonationEntry(incoming())
+          && (
+            isOwner(userId)
+            || (
+              isActiveHelper(userId)
+              && incoming().status == 'pending'
+              && incoming().createdByRole == 'accounts_servant'
+            )
+          );
+        allow update: if isValidId(entryId)
+          && isValidDonationEntry(incoming())
+          && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
+          && (
+            isOwner(userId)
+            || (
+              isActiveHelper(userId)
+              && (
+                // Ajudante edita apenas o próprio lançamento enquanto pendente
+                (
+                  existing().status == 'pending'
+                  && existing().createdByRole == 'accounts_servant'
+                  && incoming().status == 'pending'
+                  && incoming().createdByRole == 'accounts_servant'
+                )
+                // Ajudante confirma o valor de um lançamento pendente feito pelo secretário
+                || (
+                  existing().status == 'pending'
+                  && (!('createdByRole' in existing()) || existing().createdByRole == 'secretary')
+                  && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'confirmedAt', 'confirmedBy'])
+                  && incoming().status == 'confirmed'
+                )
+              )
+            )
+          );
+        allow delete: if isValidId(entryId) && (
+          isOwner(userId)
+          || (
+            isActiveHelper(userId)
+            && existing().status == 'pending'
+            && existing().createdByRole == 'accounts_servant'
+          )
+        );
+      }
+
+      // Transferências eletrônicas mensais (PIX / transferência direta)
+      match /electronicTransfers/{docId} {
+        allow get: if isValidMonthDocId(docId)
+          && (canReadSecretaryData(userId) || isAuthorizedTransferRecipient(userId));
+        allow list: if canReadSecretaryData(userId) || isAuthorizedTransferRecipient(userId);
+        allow create, update: if isValidMonthDocId(docId)
+          && isValidElectronicTransfer(incoming())
+          && (isOwner(userId) || isActiveHelper(userId));
+        allow delete: if isOwner(userId) && isValidMonthDocId(docId);
+      }
+
+      // Donativos online donate.jw.org
+      match /jwDonate/{docId} {
+        allow get: if isValidMonthDocId(docId)
+          && (canReadSecretaryData(userId) || isAuthorizedTransferRecipient(userId));
+        allow list: if canReadSecretaryData(userId) || isAuthorizedTransferRecipient(userId);
+        allow create, update: if isValidMonthDocId(docId)
+          && isValidJwDonateMonth(incoming())
+          && (isOwner(userId) || isActiveHelper(userId));
+        allow delete: if isOwner(userId) && isValidMonthDocId(docId);
+      }
+
+      // Configuração base do donate.jw.org
+      match /jwDonateConfig/{configId} {
+        allow get: if configId == 'general'
+          && (canReadSecretaryData(userId) || isAuthorizedTransferRecipient(userId));
+        allow list: if false;
+        allow create, update: if configId == 'general'
+          && isValidJwDonateConfig(incoming())
+          && isOwner(userId);
+        allow delete: if configId == 'general' && isOwner(userId);
+      }
+
+      // Saldo Limite (cálculo consolidado S-27b)
+      match /limitBalance/{docId} {
+        allow get: if docId == 'current'
+          && (canReadSecretaryData(userId) || isAuthorizedTransferRecipient(userId));
+        allow list: if false;
+        allow create, update: if docId == 'current'
+          && incoming().keys().size() <= 30
+          && (isOwner(userId) || isActiveHelper(userId));
+        allow delete: if docId == 'current' && isOwner(userId);
+      }
+
+      // Notificações internas da equipe
+      match /team_notifications/{notifId} {
+        allow get: if isValidId(notifId) && canReadSecretaryData(userId);
+        allow list: if canReadSecretaryData(userId);
+        allow create: if isValidId(notifId)
+          && isValidTeamNotification(incoming(), userId)
+          && (
+            (isOwner(userId) && incoming().fromRole == 'secretary')
+            || (isActiveHelper(userId) && incoming().fromRole == 'accounts_servant')
+          );
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(notifId);
+      }
+
+      // Tokens de notificação push do dispositivo (estritamente do dono)
+      match /fcmTokens/{tokenId} {
+        allow get: if isOwner(userId) && isValidId(tokenId);
+        allow list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidId(tokenId)
+          && isValidFcmToken(incoming(), userId);
+        allow delete: if isOwner(userId) && isValidId(tokenId);
+      }
+
+      // Marcadores de lembretes já enviados (evita repetição de aviso entre logins/aparelhos)
+      match /sentReminders/{dateId} {
+        allow get: if isOwner(userId) && isValidDateStr(dateId);
+        allow list: if false;
+        allow create, update: if isOwner(userId)
+          && isValidDateStr(dateId)
+          && isValidSentReminder(incoming(), dateId);
+        allow delete: if isOwner(userId) && isValidDateStr(dateId);
+      }
+    }
+
+    // ==================== COLEÇÃO: invites/{inviteId} ====================
+
+    match /invites/{inviteId} {
+      // Sem listagem aberta: somente o próprio secretário pode consultar seus convites
+      allow list: if isSignedIn() && existing().secretaryId == request.auth.uid;
+
+      // Leitura individual exige conhecer o token aleatório exato e estar autenticado
+      allow get: if isSignedIn() && isValidId(inviteId) && (
+        existing().secretaryId == request.auth.uid
+        || (('acceptedByUid' in existing()) && existing().acceptedByUid == request.auth.uid)
+        || (
+          existing().status == 'pending'
+          && request.time < existing().expiresAt
+          && isInviteEmailAllowed(existing())
+        )
+      );
+
+      allow create: if isSignedIn()
+        && isValidId(inviteId)
+        && inviteId.size() >= 32
+        && isValidInviteCreate(incoming(), inviteId);
+
+      // Convites aceitos ou revogados são imutáveis (estado terminal)
+      allow update: if isSignedIn()
+        && isValidId(inviteId)
+        && existing().status == 'pending'
+        && (
+          // Revogação pelo secretário dono
+          (
+            existing().secretaryId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'revokedAt'])
+            && incoming().status == 'revoked'
+            && isOptionalString(incoming(), 'revokedAt', 64)
+          )
+          // Aceite único pelo convidado antes da expiração
+          || (
+            request.auth.uid != existing().secretaryId
+            && request.time < existing().expiresAt
+            && isInviteEmailAllowed(existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'acceptedByUid', 'acceptedByEmail', 'acceptedByName', 'acceptedAt', 'acceptedAtServer'
+            ])
+            && incoming().status == 'accepted'
+            && incoming().acceptedByUid == request.auth.uid
+            && incoming().acceptedAtServer == request.time
+            && isOptionalString(incoming(), 'acceptedByEmail', 200)
+            && isOptionalString(incoming(), 'acceptedByName', 150)
+            && isOptionalString(incoming(), 'acceptedAt', 64)
+          )
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(inviteId)
+        && existing().secretaryId == request.auth.uid;
+    }
+
+    // ==================== COLEÇÃO: transfers/{transferId} ====================
+
+    match /transfers/{transferId} {
+      // Sem listagem aberta: apenas o secretário de origem lista as próprias transferências
+      allow list: if isSignedIn() && existing().fromSecretaryId == request.auth.uid;
+
+      allow get: if isSignedIn() && isValidId(transferId) && (
+        existing().fromSecretaryId == request.auth.uid
+        || (('completedByUserId' in existing()) && existing().completedByUserId == request.auth.uid)
+        || (
+          existing().status == 'pending'
+          && request.time < existing().expiresAtServer
+          && (!('targetHelperId' in existing()) || existing().targetHelperId == '' || existing().targetHelperId == request.auth.uid)
+        )
+      );
+
+      allow create: if isSignedIn()
+        && isValidId(transferId)
+        && transferId.size() >= 32
+        && isValidTransferCreate(incoming(), transferId);
+
+      allow update: if isSignedIn()
+        && isValidId(transferId)
+        && (
+          // Cancelamento pelo secretário de origem
+          (
+            existing().fromSecretaryId == request.auth.uid
+            && existing().status in ['pending', 'in_progress']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelledAt'])
+            && incoming().status == 'cancelled'
+            && isOptionalString(incoming(), 'cancelledAt', 64)
+          )
+          // Início da transferência pelo destinatário (abre janela de leitura de 15 min)
+          || (
+            existing().status == 'pending'
+            && request.auth.uid != existing().fromSecretaryId
+            && request.time < existing().expiresAtServer
+            && (!('targetHelperId' in existing()) || existing().targetHelperId == '' || existing().targetHelperId == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'completedByUserId', 'completedByName', 'completedAtServer'
+            ])
+            && incoming().status == 'in_progress'
+            && incoming().completedByUserId == request.auth.uid
+            && incoming().completedAtServer == request.time
+            && incoming().completedByName is string && incoming().completedByName.size() <= 150
+          )
+          // Conclusão pelo mesmo destinatário dentro da janela de 15 minutos
+          || (
+            existing().status == 'in_progress'
+            && existing().completedByUserId == request.auth.uid
+            && request.time < existing().completedAtServer + duration.value(15, 'm')
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'completedAt', 'completedAtServer', 'completedByUserId', 'completedByName'
+            ])
+            && incoming().status == 'completed'
+            && incoming().completedByUserId == request.auth.uid
+            && incoming().completedAtServer == request.time
+            && isOptionalString(incoming(), 'completedAt', 64)
+            && incoming().completedByName is string && incoming().completedByName.size() <= 150
+          )
+        );
+
+      allow delete: if isSignedIn()
+        && isValidId(transferId)
+        && existing().fromSecretaryId == request.auth.uid;
     }
   }
 }
-

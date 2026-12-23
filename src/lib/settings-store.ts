@@ -22,6 +22,7 @@ export interface UserSettings {
   helperName?: string;
   helperConnectedAt?: string;
   inviteCode?: string;
+  activeInviteToken?: string;
   activeTransferId?: string;
   activeTransferCreatedAt?: string;
   responsibilityTransferred?: boolean;

@@ -6,7 +6,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const TeamPushSchema = z.object({
-  targetUserId: z.string().min(1).max(128),
+  targetUserId: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
   type: z.enum(['entry_created', 'entry_confirmed']),
   title: z.string().min(1).max(160),
   message: z.string().min(1).max(400),
@@ -26,27 +26,27 @@ const STATIC_ALLOWED_ORIGINS = new Set([
   'https://controle-de-donativos.vercel.app',
 ]);
 
-function getCorsHeaders(req: NextRequest): Record<string, string> {
-  const origin = req.headers.get('origin');
+function isAllowedOrigin(req: NextRequest, origin: string): boolean {
   const configuredOrigin = process.env.NEXT_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, '');
   const vercelOrigin = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '';
+  const selfOrigin = req.nextUrl.origin;
 
-  let allowedOrigin = '';
-  if (
-    origin &&
-    (STATIC_ALLOWED_ORIGINS.has(origin) ||
-      (configuredOrigin && origin === configuredOrigin) ||
-      (vercelOrigin && origin === vercelOrigin))
-  ) {
-    allowedOrigin = origin;
-  }
+  return (
+    origin === selfOrigin ||
+    STATIC_ALLOWED_ORIGINS.has(origin) ||
+    Boolean(configuredOrigin && origin === configuredOrigin) ||
+    Boolean(vercelOrigin && origin === vercelOrigin)
+  );
+}
 
-  if (!allowedOrigin) {
+function getCorsHeaders(req: NextRequest): Record<string, string> {
+  const origin = req.headers.get('origin');
+  if (!origin || !isAllowedOrigin(req, origin)) {
     return { Vary: 'Origin' };
   }
 
   return {
-    'Access-Control-Allow-Origin': allowedOrigin,
+    'Access-Control-Allow-Origin': origin,
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     'Access-Control-Max-Age': '86400',
@@ -69,6 +69,11 @@ export async function OPTIONS(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const origin = req.headers.get('origin');
+  if (origin && !isAllowedOrigin(req, origin)) {
+    return NextResponse.json({ error: 'Origem não permitida' }, { status: 403 });
+  }
+
   const admin = await getAdminServices();
   if (!admin) {
     return jsonWithCors(req, { error: 'Servidor de push não configurado' }, 503);
@@ -119,22 +124,30 @@ export async function POST(req: NextRequest) {
         ? settingsData.helperId.trim()
         : '';
 
-    let isAuthorizedHelper =
-      configuredHelperId !== '' && configuredHelperId === callerUid;
+    const isSecretaryCaller = callerUid === targetUserId;
+    let isAuthorizedHelper = false;
 
-    if (!isAuthorizedHelper && callerUid !== targetUserId) {
-      const memberSnap = await admin.db
+    if (!isSecretaryCaller) {
+      const teamMemberSnap = await admin.db
         .collection('users')
+        .doc(targetUserId)
+        .collection('teamMembers')
         .doc(callerUid)
-        .collection('membership')
-        .doc('team')
         .get();
-      if (memberSnap.exists && memberSnap.data()?.secretaryId === targetUserId) {
-        isAuthorizedHelper = true;
+
+      if (teamMemberSnap.exists) {
+        const tmData = teamMemberSnap.data();
+        isAuthorizedHelper =
+          tmData?.status === 'active' &&
+          tmData?.secretaryId === targetUserId &&
+          tmData?.helperId === callerUid;
+      } else {
+        // Compatibilidade somente para vínculos legados ainda sem doc teamMembers
+        isAuthorizedHelper =
+          configuredHelperId !== '' && configuredHelperId === callerUid;
       }
     }
 
-    const isSecretaryCaller = callerUid === targetUserId;
     if (!isSecretaryCaller && !isAuthorizedHelper) {
       return jsonWithCors(req, { error: 'Acesso negado' }, 403);
     }

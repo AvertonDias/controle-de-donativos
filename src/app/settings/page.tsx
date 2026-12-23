@@ -6,7 +6,15 @@ import { useUser, useFirestore, useFirebaseApp } from "@/firebase";
 import { useUserSettings } from "@/lib/settings-store";
 import { useJwDonate } from "@/lib/jw-donate-store";
 import { doc, setDoc } from "firebase/firestore";
-import { unlinkHelperAccount, useTeamMembership, getStoredLinkedSecretary, getPendingInvite } from "@/lib/team-store";
+import {
+  unlinkHelperAccount,
+  useTeamMembership,
+  getStoredLinkedSecretary,
+  createHelperInvite,
+  revokeHelperInvite,
+  getHelperInviteByToken,
+  HelperInvite,
+} from "@/lib/team-store";
 import { getStoredRole } from "@/lib/role-store";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -46,8 +54,7 @@ import Image from "next/image";
 import { Progress } from "@/components/ui/progress";
 import { 
   createTransferInvite, 
-  cancelTransferInvite, 
-  transferCongregationData 
+  cancelTransferInvite,
 } from "@/lib/transfer-store";
 import { 
   getNotificationPermissionStatus, 
@@ -84,11 +91,9 @@ export default function SettingsPage() {
   const { isHelper, effectiveUserId, loading: teamLoading } = useTeamMembership(user?.uid);
   const storedSecretary = user?.uid ? getStoredLinkedSecretary(user.uid) : null;
   const storedRole = user?.uid ? getStoredRole(user.uid) : 'secretary';
-  const pendingInvite = getPendingInvite();
   const isDefiniteHelper = isHelper || 
     storedRole === 'accounts_servant' || 
-    Boolean(storedSecretary && storedSecretary !== user?.uid) || 
-    Boolean(pendingInvite && pendingInvite !== user?.uid);
+    Boolean(storedSecretary && storedSecretary !== user?.uid);
 
   const targetUserId = effectiveUserId || user?.uid;
   const { settings, updateSettings, loading: settingsLoading } = useUserSettings(targetUserId);
@@ -107,6 +112,11 @@ export default function SettingsPage() {
   const [showUnlinkConfirm, setShowUnlinkConfirm] = React.useState(false);
   const [copiedInvite, setCopiedInvite] = React.useState(false);
   const [unlinking, setUnlinking] = React.useState(false);
+  const [activeInvite, setActiveInvite] = React.useState<HelperInvite | null>(null);
+  const [loadingInvite, setLoadingInvite] = React.useState(false);
+  const [creatingInvite, setCreatingInvite] = React.useState(false);
+  const [revokingInvite, setRevokingInvite] = React.useState(false);
+  const [invitedEmailInput, setInvitedEmailInput] = React.useState("");
 
   // Estados de Transferência de Responsabilidade
   const [transferLoading, setTransferLoading] = React.useState(false);
@@ -114,7 +124,6 @@ export default function SettingsPage() {
   const [transferProgressPct, setTransferProgressPct] = React.useState(0);
   const [copiedTransfer, setCopiedTransfer] = React.useState(false);
   const [showTransferHelperConfirm, setShowTransferHelperConfirm] = React.useState(false);
-  const [keepOldAsHelperDirect, setKeepOldAsHelperDirect] = React.useState(false);
   const [showCancelTransferConfirm, setShowCancelTransferConfirm] = React.useState(false);
 
   const isSidebarOpen = isMobile ? openMobile : open;
@@ -148,6 +157,44 @@ export default function SettingsPage() {
       setReminderTime(settings.reminderTime || "11:00");
     }
   }, [settings]);
+
+  // Carrega detalhes do convite ativo seguro (por token armazenado nas configurações do secretário)
+  React.useEffect(() => {
+    const token = settings?.activeInviteToken?.trim();
+    if (!firestore || !user?.uid || !token || settings?.helperId) {
+      setActiveInvite(null);
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingInvite(true);
+    getHelperInviteByToken(firestore, token)
+      .then((invite) => {
+        if (cancelled) return;
+        if (!invite || invite.status !== 'pending') {
+          setActiveInvite(null);
+          return;
+        }
+        const expiresMs =
+          invite.expiresAt && typeof invite.expiresAt.toMillis === 'function'
+            ? invite.expiresAt.toMillis()
+            : invite.expiresAtIso
+            ? Date.parse(invite.expiresAtIso)
+            : 0;
+        if (!expiresMs || Date.now() >= expiresMs) {
+          setActiveInvite(null);
+          return;
+        }
+        setActiveInvite(invite);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingInvite(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [firestore, user?.uid, settings?.activeInviteToken, settings?.helperId]);
 
   const hasChanges = React.useMemo(() => {
     const sortedCurrentDays = [...selectedDays].sort((a, b) => a - b);
@@ -302,16 +349,101 @@ export default function SettingsPage() {
     router.push("/");
   };
 
-  const inviteUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}/register?invite=${user?.uid || ''}`
-    : '';
+  const inviteUrl =
+    typeof window !== 'undefined' && activeInvite?.id
+      ? `${window.location.origin}/register?invite=${encodeURIComponent(activeInvite.id)}`
+      : '';
+
+  const inviteExpiresLabel = React.useMemo(() => {
+    if (!activeInvite) return '';
+    const ms =
+      activeInvite.expiresAt && typeof activeInvite.expiresAt.toMillis === 'function'
+        ? activeInvite.expiresAt.toMillis()
+        : activeInvite.expiresAtIso
+        ? Date.parse(activeInvite.expiresAtIso)
+        : 0;
+    if (!ms) return '';
+    return new Date(ms).toLocaleDateString('pt-BR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  }, [activeInvite]);
+
+  const handleCreateInvite = async () => {
+    if (!firestore || !user?.uid) return;
+    const emailTrimmed = invitedEmailInput.trim().toLowerCase();
+    if (emailTrimmed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed)) {
+      toast({
+        variant: "destructive",
+        title: "E-mail inválido",
+        description: "Informe um e-mail válido ou deixe o campo em branco.",
+      });
+      return;
+    }
+
+    setCreatingInvite(true);
+    try {
+      // Se já havia um convite pendente ativo, revoga antes de gerar um novo
+      if (settings?.activeInviteToken) {
+        await revokeHelperInvite(firestore, user.uid, settings.activeInviteToken);
+      }
+      const created = await createHelperInvite(
+        firestore,
+        user,
+        congregationName.trim() || settings?.congregationName,
+        emailTrimmed || undefined
+      );
+      if (created) {
+        setActiveInvite(created);
+        setInvitedEmailInput("");
+        toast({
+          title: "Link de convite gerado!",
+          description: "Este link é único, válido por 7 dias e deixa de valer após o aceite.",
+        });
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Erro ao gerar convite",
+          description: "Não foi possível criar o link de convite agora.",
+        });
+      }
+    } finally {
+      setCreatingInvite(false);
+    }
+  };
+
+  const handleRevokeInvite = async () => {
+    if (!firestore || !user?.uid || !activeInvite?.id) return;
+    setRevokingInvite(true);
+    try {
+      const ok = await revokeHelperInvite(firestore, user.uid, activeInvite.id);
+      if (ok) {
+        setActiveInvite(null);
+        toast({
+          title: "Convite revogado",
+          description: "O link anterior foi cancelado e não pode mais ser utilizado.",
+        });
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Erro ao revogar convite",
+          description: "Tente novamente em alguns instantes.",
+        });
+      }
+    } finally {
+      setRevokingInvite(false);
+    }
+  };
 
   const getInviteMessage = () => {
     const rawCong = congregationName.trim() || settings?.congregationName?.trim() || '';
     const formattedCong = rawCong 
       ? (rawCong.toLowerCase().startsWith('congregação') ? rawCong : `congregação ${rawCong}`)
       : 'congregação';
-    return `Você foi convidado para ser o Servo de Contas (Ajudante) da ${formattedCong} no aplicativo Controle de Donativos. Acesse o link para se cadastrar: ${inviteUrl}`;
+    return `Você foi convidado para ser o Servo de Contas (Ajudante) da ${formattedCong} no aplicativo Controle de Donativos. Acesse o link único para se cadastrar: ${inviteUrl}`;
   };
 
   const handleCopyInvite = () => {
@@ -327,6 +459,7 @@ export default function SettingsPage() {
   };
 
   const handleShareInvite = async () => {
+    if (!inviteUrl) return;
     const msg = getInviteMessage();
     if (typeof navigator !== 'undefined' && (navigator as any).share) {
       try {
@@ -346,11 +479,12 @@ export default function SettingsPage() {
     if (!firestore || !user?.uid) return;
     setUnlinking(true);
     try {
-      await unlinkHelperAccount(firestore, user.uid);
+      await unlinkHelperAccount(firestore, user.uid, settings?.helperId);
+      setActiveInvite(null);
       setShowUnlinkConfirm(false);
       toast({
         title: "Ajudante desvinculado",
-        description: "O ajudante anterior foi desvinculado. Você pode enviar um novo link de convite quando desejar.",
+        description: "O ajudante anterior foi desvinculado e perdeu o acesso imediatamente. Você pode gerar um novo convite quando desejar.",
       });
     } catch (e) {
       toast({
@@ -461,45 +595,53 @@ export default function SettingsPage() {
   const handleTransferToCurrentHelper = async () => {
     if (!firestore || !user?.uid || !settings.helperId) return;
     setTransferLoading(true);
-    setTransferProgressMsg("Iniciando migração de dados...");
-    setTransferProgressPct(10);
+    setTransferProgressMsg("Gerando link exclusivo para o ajudante...");
+    setTransferProgressPct(50);
     try {
       const helperName = settings.helperName || accountsServantName || "Novo Secretário";
-      const result = await transferCongregationData(
+      const transferId = await createTransferInvite(
         firestore,
-        user.uid,
-        settings.helperId,
+        user,
+        secretaryName || settings.secretaryName,
         helperName,
-        undefined,
-        keepOldAsHelperDirect,
-        (msg, pct) => {
-          setTransferProgressMsg(msg);
-          setTransferProgressPct(pct);
-        }
+        settings.helperId
       );
 
-      if (result.success) {
+      if (transferId) {
+        updateSettings({
+          activeTransferId: transferId,
+          activeTransferCreatedAt: new Date().toISOString(),
+        });
+        setTransferProgressPct(100);
+        const url =
+          typeof window !== 'undefined'
+            ? `${window.location.origin}/transfer?id=${transferId}`
+            : '';
+        if (url && typeof navigator !== 'undefined' && navigator.clipboard) {
+          await navigator.clipboard.writeText(url).catch(() => {});
+        }
         setShowTransferHelperConfirm(false);
         toast({
-          title: "Transferência realizada com sucesso!",
-          description: `A responsabilidade foi transferida para ${helperName}. ${result.entriesCount} lançamentos foram sincronizados.`,
+          title: "Link exclusivo gerado e copiado!",
+          description: `Envie o link ao ajudante (${helperName}) para que ele confirme e conclua a transferência com segurança.`,
         });
-        router.push("/");
       } else {
         toast({
           variant: "destructive",
-          title: "Erro na transferência",
-          description: result.error || "Não foi possível completar a migração.",
+          title: "Erro ao gerar transferência",
+          description: "Não foi possível criar o link de transferência.",
         });
       }
     } catch (e: any) {
       toast({
         variant: "destructive",
         title: "Erro inesperado",
-        description: e.message || "Erro durante o processo de transferência.",
+        description: e.message || "Erro ao preparar a transferência.",
       });
     } finally {
       setTransferLoading(false);
+      setTransferProgressMsg("");
+      setTransferProgressPct(0);
     }
   };
 
@@ -897,18 +1039,7 @@ export default function SettingsPage() {
                         )}
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={handleCopyInvite}
-                          className="text-xs h-9 gap-1.5 rounded-xl bg-white hover:bg-emerald-50 border-emerald-200 text-emerald-800"
-                        >
-                          {copiedInvite ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-                          {copiedInvite ? "Link copiado!" : "Copiar link novamente"}
-                        </Button>
-
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                         <Button
                           type="button"
                           variant="ghost"
@@ -922,7 +1053,7 @@ export default function SettingsPage() {
                       </div>
                     </div>
                   ) : (
-                    /* Ajudante ainda não conectado: Exibe o link de convite */
+                    /* Ajudante ainda não conectado: Geração e gestão de convite seguro */
                     <div className="p-4 sm:p-5 rounded-2xl border border-amber-200 bg-amber-50/70 text-amber-950 space-y-4 shadow-xs">
                       <div className="flex items-start gap-3">
                         <div className="p-2 bg-amber-100 text-amber-700 rounded-xl mt-0.5 shrink-0">
@@ -933,48 +1064,116 @@ export default function SettingsPage() {
                             Convite para o Servo de Contas (Ajudante)
                           </h4>
                           <p className="text-xs text-amber-800 mt-1 leading-relaxed">
-                            Envie o link abaixo para o irmão que é o servo de contas. Quando ele abrir o link e criar a conta no app, o sistema confirmará automaticamente a conexão aqui.
+                            Gere um link de uso único com validade de 7 dias. Quando o irmão entrar pelo link, a conexão será confirmada automaticamente e o link deixará de valer.
                           </p>
                         </div>
                       </div>
 
-                      <div className="space-y-2">
-                        <Label className="text-xs font-bold text-amber-900 uppercase tracking-wider">
-                          Link de convite exclusivo
-                        </Label>
-                        <div className="flex gap-2">
-                          <Input
-                            readOnly
-                            value={inviteUrl}
-                            className="bg-white text-xs font-mono h-11 rounded-xl border-amber-200 select-all"
-                          />
+                      {loadingInvite ? (
+                        <div className="flex items-center gap-2 text-xs text-amber-800 py-2">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Verificando convite ativo...
+                        </div>
+                      ) : activeInvite && inviteUrl ? (
+                        <>
+                          <div className="space-y-2">
+                            <Label className="text-xs font-bold text-amber-900 uppercase tracking-wider">
+                              Link de convite único (ativo)
+                            </Label>
+                            <div className="flex gap-2">
+                              <Input
+                                readOnly
+                                value={inviteUrl}
+                                className="bg-white text-xs font-mono h-11 rounded-xl border-amber-200 select-all"
+                              />
+                              <Button
+                                type="button"
+                                onClick={handleCopyInvite}
+                                className="h-11 px-4 gap-1.5 rounded-xl font-bold bg-amber-700 text-white hover:bg-amber-800 shrink-0"
+                              >
+                                {copiedInvite ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                                {copiedInvite ? "Copiado!" : "Copiar Link"}
+                              </Button>
+                            </div>
+                            <div className="text-[11px] text-amber-900/90 space-y-0.5">
+                              {inviteExpiresLabel && (
+                                <p>Válido até: <strong>{inviteExpiresLabel}</strong> (uso único).</p>
+                              )}
+                              {activeInvite.invitedEmail && (
+                                <p>Restrito ao e-mail verificado: <strong>{activeInvite.invitedEmail}</strong>.</p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <div className="flex items-center gap-1.5 text-xs text-amber-800">
+                              <Clock className="h-3.5 w-3.5 text-amber-600 animate-spin" />
+                              <span>Aguardando aceite do ajudante...</span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={handleShareInvite}
+                                className="text-xs h-9 gap-1.5 rounded-xl bg-white border-amber-200 text-amber-900 hover:bg-amber-100/50 font-semibold"
+                              >
+                                <Share2 className="h-3.5 w-3.5" />
+                                Compartilhar
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={handleRevokeInvite}
+                                disabled={revokingInvite}
+                                className="text-xs h-9 gap-1.5 rounded-xl text-rose-700 hover:text-rose-800 hover:bg-rose-100/50 font-medium"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                {revokingInvite ? "Revogando..." : "Revogar convite"}
+                              </Button>
+                            </div>
+                          </div>
+                        </>
+                      ) : (
+                        <div className="space-y-3 pt-1">
+                          <div className="space-y-1.5">
+                            <Label htmlFor="invitedEmailInput" className="text-xs font-semibold text-amber-900">
+                              Restringir a um e-mail específico (opcional, recomendado)
+                            </Label>
+                            <Input
+                              id="invitedEmailInput"
+                              type="email"
+                              value={invitedEmailInput}
+                              onChange={(e) => setInvitedEmailInput(e.target.value)}
+                              placeholder="email.do.ajudante@exemplo.com"
+                              className="bg-white h-10 rounded-xl border-amber-200 text-sm"
+                            />
+                            <p className="text-[11px] text-amber-800/90">
+                              Se informado, somente a conta com esse e-mail verificado (ex.: Google ou e-mail confirmado) poderá aceitar o convite.
+                            </p>
+                          </div>
+
                           <Button
                             type="button"
-                            onClick={handleCopyInvite}
-                            className="h-11 px-4 gap-1.5 rounded-xl font-bold bg-amber-700 text-white hover:bg-amber-800 shrink-0"
+                            onClick={handleCreateInvite}
+                            disabled={creatingInvite}
+                            className="h-11 px-5 gap-2 rounded-xl font-bold bg-amber-700 text-white hover:bg-amber-800"
                           >
-                            {copiedInvite ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                            {copiedInvite ? "Copiado!" : "Copiar Link"}
+                            {creatingInvite ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                                Gerando link seguro...
+                              </>
+                            ) : (
+                              <>
+                                <UserPlus className="h-4 w-4" />
+                                Gerar Link de Convite
+                              </>
+                            )}
                           </Button>
                         </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                        <div className="flex items-center gap-1.5 text-xs text-amber-800">
-                          <Clock className="h-3.5 w-3.5 text-amber-600 animate-spin" />
-                          <span>Aguardando cadastro do ajudante pelo link...</span>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={handleShareInvite}
-                          className="text-xs h-9 gap-1.5 rounded-xl bg-white border-amber-200 text-amber-900 hover:bg-amber-100/50 font-semibold"
-                        >
-                          <Share2 className="h-3.5 w-3.5" />
-                          Compartilhar convite
-                        </Button>
-                      </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1210,23 +1409,8 @@ export default function SettingsPage() {
                 Você está prestes a transferir a titularidade da congregação para <strong>{settings?.helperName || accountsServantName || "o Servo de Contas"}</strong>.
               </span>
               <span className="block text-slate-600">
-                Todos os registros de doações de todos os anos, meses, recibos e configurações serão migrados para a conta dele. Ele passará a ser o Secretário responsável.
+                Para manter a segurança, será gerado um link exclusivo válido apenas para a conta deste ajudante. Ao abrir o link e confirmar, ele poderá escolher se deseja mantê-lo como ajudante e todos os registros serão migrados automaticamente para a conta dele.
               </span>
-              
-              <label className="flex items-start gap-2.5 p-3 rounded-xl border bg-slate-50 cursor-pointer text-slate-900 mt-2">
-                <input
-                  type="checkbox"
-                  checked={keepOldAsHelperDirect}
-                  onChange={(e) => setKeepOldAsHelperDirect(e.target.checked)}
-                  disabled={transferLoading}
-                  className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
-                />
-                <span className="text-[11px] leading-tight">
-                  <strong>Desejo continuar como Ajudante (Servo de Contas) desta congregação</strong>
-                  <br />
-                  <span className="text-slate-500">Você continuará podendo lançar contagens de reuniões para o novo secretário conferir.</span>
-                </span>
-              </label>
 
               {transferLoading && (
                 <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 space-y-2 mt-2">
@@ -1250,12 +1434,12 @@ export default function SettingsPage() {
               {transferLoading ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Migrando...
+                  Gerando link...
                 </>
               ) : (
                 <>
                   <ArrowRightLeft className="h-4 w-4" />
-                  Confirmar Transferência
+                  Gerar Link Exclusivo
                 </>
               )}
             </Button>

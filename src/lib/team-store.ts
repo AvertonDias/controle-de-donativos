@@ -1,7 +1,16 @@
 "use client";
 
 import { useState, useEffect } from 'react';
-import { doc, getDoc, setDoc, updateDoc, onSnapshot, collection, query, where, getDocs } from 'firebase/firestore';
+import {
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  onSnapshot,
+  writeBatch,
+  serverTimestamp,
+  Timestamp,
+} from 'firebase/firestore';
 import { useFirestore } from '@/firebase';
 import { getStoredRole, saveStoredRole } from '@/lib/role-store';
 
@@ -12,34 +21,88 @@ export interface HelperInfo {
   connectedAt?: string;
 }
 
-const STORAGE_SECRETARY_KEY = 'app_linked_secretary_';
-const STORAGE_PENDING_INVITE = 'app_pending_invite_secretary_id';
+export interface HelperInvite {
+  id: string;
+  secretaryId: string;
+  congregationName?: string;
+  invitedEmail?: string;
+  status: 'pending' | 'accepted' | 'revoked';
+  createdAt: string;
+  expiresAtIso?: string;
+  expiresAt?: any;
+  acceptedByUid?: string;
+  acceptedByEmail?: string;
+  acceptedByName?: string;
+  acceptedAt?: string;
+  revokedAt?: string;
+}
 
-export function savePendingInvite(secretaryId: string) {
+const STORAGE_SECRETARY_KEY = 'app_linked_secretary_';
+const STORAGE_PENDING_INVITE_TOKEN = 'app_pending_invite_token';
+const LEGACY_STORAGE_PENDING_INVITE = 'app_pending_invite_secretary_id';
+const INVITE_TTL_DAYS = 7;
+
+export function generateSecureToken(byteLength: number = 24): string {
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    const bytes = new Uint8Array(byteLength);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes)
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  throw new Error('Gerador criptográfico indisponível neste ambiente.');
+}
+
+export function isValidInviteToken(token: string | null | undefined): boolean {
+  if (!token || typeof token !== 'string') return false;
+  return /^[a-zA-Z0-9_-]{32,128}$/.test(token.trim());
+}
+
+export function savePendingInviteToken(token: string) {
   if (typeof window === 'undefined') return;
+  if (!isValidInviteToken(token)) return;
   try {
-    localStorage.setItem(STORAGE_PENDING_INVITE, secretaryId);
+    localStorage.setItem(STORAGE_PENDING_INVITE_TOKEN, token.trim());
+    localStorage.removeItem(LEGACY_STORAGE_PENDING_INVITE);
   } catch (e) {
-    console.error('Erro ao salvar convite pendente:', e);
+    console.error('Erro ao salvar token de convite pendente:', e);
   }
 }
 
-export function getPendingInvite(): string | null {
+export function getPendingInviteToken(): string | null {
   if (typeof window === 'undefined') return null;
   try {
-    return localStorage.getItem(STORAGE_PENDING_INVITE);
-  } catch (e) {
+    const val = localStorage.getItem(STORAGE_PENDING_INVITE_TOKEN);
+    return isValidInviteToken(val) ? val!.trim() : null;
+  } catch {
     return null;
   }
 }
 
-export function clearPendingInvite() {
+export function clearPendingInviteToken() {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.removeItem(STORAGE_PENDING_INVITE);
+    localStorage.removeItem(STORAGE_PENDING_INVITE_TOKEN);
+    localStorage.removeItem(LEGACY_STORAGE_PENDING_INVITE);
   } catch (e) {
-    console.error('Erro ao limpar convite pendente:', e);
+    console.error('Erro ao limpar token de convite pendente:', e);
   }
+}
+
+/**
+ * Mantido apenas para compatibilidade de imports; nunca expõe um UID/token não aceito
+ * como secretaryId de acesso.
+ */
+export function savePendingInvite(token: string) {
+  savePendingInviteToken(token);
+}
+
+export function getPendingInvite(): string | null {
+  return null;
+}
+
+export function clearPendingInvite() {
+  clearPendingInviteToken();
 }
 
 export function clearHelperMembership(userId?: string) {
@@ -47,7 +110,7 @@ export function clearHelperMembership(userId?: string) {
   try {
     localStorage.removeItem(`${STORAGE_SECRETARY_KEY}${userId}`);
     localStorage.removeItem(`app_user_role_${userId}`);
-    localStorage.removeItem(STORAGE_PENDING_INVITE);
+    clearPendingInviteToken();
     saveStoredRole('secretary', userId);
   } catch (e) {
     console.error('Erro ao limpar membership:', e);
@@ -57,8 +120,9 @@ export function clearHelperMembership(userId?: string) {
 export function getStoredLinkedSecretary(userId?: string): string | null {
   if (typeof window === 'undefined' || !userId) return null;
   try {
-    return localStorage.getItem(`${STORAGE_SECRETARY_KEY}${userId}`);
-  } catch (e) {
+    const val = localStorage.getItem(`${STORAGE_SECRETARY_KEY}${userId}`);
+    return val && val !== userId ? val : null;
+  } catch {
     return null;
   }
 }
@@ -66,7 +130,7 @@ export function getStoredLinkedSecretary(userId?: string): string | null {
 export function saveStoredLinkedSecretary(userId: string, secretaryId: string | null) {
   if (typeof window === 'undefined' || !userId) return;
   try {
-    if (secretaryId) {
+    if (secretaryId && secretaryId !== userId) {
       localStorage.setItem(`${STORAGE_SECRETARY_KEY}${userId}`, secretaryId);
       localStorage.setItem(`app_user_role_${userId}`, 'accounts_servant');
     } else {
@@ -79,99 +143,361 @@ export function saveStoredLinkedSecretary(userId: string, secretaryId: string | 
 }
 
 /**
- * Conecta o ajudante atual à conta do secretário no Firestore
+ * Cria um convite seguro com token criptográfico aleatório, validade de 7 dias,
+ * uso único e restrição opcional de e-mail.
  */
-export async function linkHelperAccount(
+export async function createHelperInvite(
   firestore: any,
-  secretaryId: string,
-  helperUser: { uid: string; email?: string | null; displayName?: string | null }
-) {
-  if (!firestore || !secretaryId || !helperUser?.uid) return false;
-  // Não vincula o secretário a ele mesmo
-  if (secretaryId === helperUser.uid) return false;
+  secretaryUser: { uid: string },
+  congregationName?: string,
+  invitedEmail?: string
+): Promise<HelperInvite | null> {
+  if (!firestore || !secretaryUser?.uid) return null;
 
   try {
-    const helperName = helperUser.displayName?.trim() || helperUser.email?.split('@')[0] || 'Servo de Contas';
-    const helperEmail = helperUser.email || '';
-    const now = new Date().toISOString();
+    const token = generateSecureToken(24);
+    const now = new Date();
+    const expiresDate = new Date(now.getTime() + INVITE_TTL_DAYS * 24 * 60 * 60 * 1000);
+    const normalizedEmail = invitedEmail?.trim().toLowerCase() || '';
+    const trimmedCong = congregationName?.trim() || '';
 
-    // 1. Registra imediatamente no documento de membership do próprio ajudante
-    const helperMembershipRef = doc(firestore, 'users', helperUser.uid, 'membership', 'team');
-    await setDoc(helperMembershipRef, {
-      secretaryId: secretaryId,
-      role: 'accounts_servant',
-      connectedAt: now,
-      helperEmail,
-      helperName,
-    }, { merge: true });
+    const invitePayload: Record<string, any> = {
+      id: token,
+      secretaryId: secretaryUser.uid,
+      status: 'pending',
+      createdAt: now.toISOString(),
+      createdAtServer: serverTimestamp(),
+      expiresAt: Timestamp.fromDate(expiresDate),
+      expiresAtIso: expiresDate.toISOString(),
+    };
 
-    // 2. Salva localmente para garantir resposta instantânea da interface
-    saveStoredLinkedSecretary(helperUser.uid, secretaryId);
-    clearPendingInvite();
-
-    // 3. Garante que os termos e políticas constem como aceitos para o ajudante não ver modal invasivo
-    try {
-      const helperSettingsRef = doc(firestore, 'users', helperUser.uid, 'settings', 'general');
-      await setDoc(helperSettingsRef, {
-        acceptedTermsAt: now,
-        acceptedTermsVersion: "v1_2026-07",
-      }, { merge: true });
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(`donativos_terms_accepted_${helperUser.uid}`, 'true');
-      }
-    } catch (e) {
-      // Ignora erro menor de sync local
+    if (trimmedCong) {
+      invitePayload.congregationName = trimmedCong;
+    }
+    if (normalizedEmail) {
+      invitePayload.invitedEmail = normalizedEmail;
     }
 
-    // 4. Atualiza as configurações do secretário para registrar o ajudante e confirmar a equipe
-    try {
-      const secretarySettingsRef = doc(firestore, 'users', secretaryId, 'settings', 'general');
-      await setDoc(secretarySettingsRef, {
-        helperId: helperUser.uid,
-        helperEmail: helperEmail,
-        helperName: helperName,
-        helperConnectedAt: now,
+    const batch = writeBatch(firestore);
+    const inviteRef = doc(firestore, 'invites', token);
+    batch.set(inviteRef, invitePayload);
+
+    const settingsRef = doc(firestore, 'users', secretaryUser.uid, 'settings', 'general');
+    batch.set(
+      settingsRef,
+      {
+        activeInviteToken: token,
         workMode: 'team',
-      }, { merge: true });
-    } catch (secError) {
-      console.warn('Aviso ao sincronizar dados no perfil do secretário:', secError);
-    }
+      },
+      { merge: true }
+    );
 
-    // 5. Cria registro na coleção de convites para redundância
-    try {
-      const inviteRef = doc(firestore, 'invites', secretaryId);
-      await setDoc(inviteRef, {
-        secretaryId: secretaryId,
-        helperId: helperUser.uid,
-        helperEmail: helperEmail,
-        updatedAt: now,
-      }, { merge: true });
-    } catch (invError) {
-      console.warn('Aviso ao salvar registro de convite:', invError);
-    }
+    await batch.commit();
 
+    return {
+      id: token,
+      secretaryId: secretaryUser.uid,
+      congregationName: trimmedCong,
+      invitedEmail: normalizedEmail,
+      status: 'pending',
+      createdAt: now.toISOString(),
+      expiresAtIso: expiresDate.toISOString(),
+      expiresAt: Timestamp.fromDate(expiresDate),
+    };
+  } catch (error) {
+    console.error('Erro ao criar convite seguro de ajudante:', error);
+    return null;
+  }
+}
+
+/**
+ * Revoga (cancela) um convite pendente do secretário.
+ */
+export async function revokeHelperInvite(
+  firestore: any,
+  secretaryId: string,
+  token: string
+): Promise<boolean> {
+  if (!firestore || !secretaryId || !isValidInviteToken(token)) return false;
+
+  try {
+    const batch = writeBatch(firestore);
+    const inviteRef = doc(firestore, 'invites', token.trim());
+    batch.update(inviteRef, {
+      status: 'revoked',
+      revokedAt: new Date().toISOString(),
+    });
+
+    const settingsRef = doc(firestore, 'users', secretaryId, 'settings', 'general');
+    batch.set(settingsRef, { activeInviteToken: '' }, { merge: true });
+
+    await batch.commit();
     return true;
   } catch (error) {
-    console.error('Erro ao vincular ajudante:', error);
-    // Mesmo se falhar remotamente em alguma etapa, se tiver salvo o local, tenta manter
-    saveStoredLinkedSecretary(helperUser.uid, secretaryId);
+    console.error('Erro ao revogar convite:', error);
     return false;
   }
 }
 
 /**
- * Desvincula o ajudante nas configurações do secretário
+ * Lê um convite existente pelo token (permitido apenas ao dono ou ao convidado autorizado).
  */
-export async function unlinkHelperAccount(firestore: any, secretaryId: string) {
+export async function getHelperInviteByToken(
+  firestore: any,
+  token: string | undefined | null
+): Promise<HelperInvite | null> {
+  if (!firestore || !isValidInviteToken(token)) return null;
+  try {
+    const inviteRef = doc(firestore, 'invites', token!.trim());
+    const snap = await getDoc(inviteRef);
+    if (!snap.exists()) return null;
+    const data = snap.data() as HelperInvite;
+    return { ...data, id: snap.id };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Aceita um convite de ajudante usando writeBatch atômico validado pelas regras do Firestore.
+ * Requer token forte, não expirado, com status 'pending' e uso único.
+ */
+export async function acceptHelperInvite(
+  firestore: any,
+  token: string,
+  helperUser: { uid: string; email?: string | null; displayName?: string | null; emailVerified?: boolean }
+): Promise<{ ok: boolean; secretaryId?: string; reason?: string }> {
+  if (!firestore || !helperUser?.uid) {
+    return { ok: false, reason: 'Sessão inválida. Faça login novamente.' };
+  }
+
+  const trimmedToken = (token || '').trim();
+  if (!isValidInviteToken(trimmedToken)) {
+    clearPendingInviteToken();
+    return {
+      ok: false,
+      reason: 'Link de convite inválido ou antigo. Solicite um novo link ao Secretário.',
+    };
+  }
+
+  try {
+    const inviteRef = doc(firestore, 'invites', trimmedToken);
+    const inviteSnap = await getDoc(inviteRef);
+
+    if (!inviteSnap.exists()) {
+      clearPendingInviteToken();
+      return { ok: false, reason: 'Convite não encontrado ou cancelado.' };
+    }
+
+    const invite = inviteSnap.data() as HelperInvite;
+    const secretaryId = invite.secretaryId;
+
+    if (!secretaryId || secretaryId === helperUser.uid) {
+      clearPendingInviteToken();
+      return { ok: false, reason: 'Você não pode aceitar o próprio convite.' };
+    }
+
+    if (invite.status !== 'pending') {
+      clearPendingInviteToken();
+      return {
+        ok: false,
+        reason: invite.status === 'accepted'
+          ? 'Este convite já foi utilizado.'
+          : 'Este convite foi cancelado pelo Secretário.',
+      };
+    }
+
+    const expiresMs =
+      invite.expiresAt && typeof invite.expiresAt.toMillis === 'function'
+        ? invite.expiresAt.toMillis()
+        : invite.expiresAtIso
+        ? Date.parse(invite.expiresAtIso)
+        : 0;
+
+    if (!expiresMs || Date.now() >= expiresMs) {
+      clearPendingInviteToken();
+      return {
+        ok: false,
+        reason: 'Este convite expirou. Solicite um novo link ao Secretário.',
+      };
+    }
+
+    const invitedEmail = (invite.invitedEmail || '').trim().toLowerCase();
+    const userEmail = (helperUser.email || '').trim().toLowerCase();
+    if (invitedEmail) {
+      if (userEmail !== invitedEmail) {
+        return {
+          ok: false,
+          reason: `Este convite é exclusivo para o e-mail ${invitedEmail}.`,
+        };
+      }
+      if (!helperUser.emailVerified) {
+        return {
+          ok: false,
+          reason: 'Confirme seu e-mail (ou entre com a conta Google correspondente) para aceitar este convite restrito.',
+        };
+      }
+    }
+
+    const helperName =
+      helperUser.displayName?.trim() ||
+      helperUser.email?.split('@')[0] ||
+      'Servo de Contas';
+    const helperEmail = helperUser.email || '';
+    const nowIso = new Date().toISOString();
+
+    const batch = writeBatch(firestore);
+
+    // 1. Consome o convite (uso único)
+    batch.update(inviteRef, {
+      status: 'accepted',
+      acceptedByUid: helperUser.uid,
+      acceptedByEmail: helperEmail,
+      acceptedByName: helperName,
+      acceptedAt: nowIso,
+      acceptedAtServer: serverTimestamp(),
+    });
+
+    // 2. Cria o vínculo verificável no documento do secretário
+    const teamMemberRef = doc(firestore, 'users', secretaryId, 'teamMembers', helperUser.uid);
+    batch.set(teamMemberRef, {
+      secretaryId,
+      helperId: helperUser.uid,
+      inviteId: trimmedToken,
+      role: 'accounts_servant',
+      status: 'active',
+      helperEmail,
+      helperName,
+      connectedAt: nowIso,
+      updatedAt: serverTimestamp(),
+    });
+
+    // 3. Atualiza as configurações do secretário para manter compatibilidade de exibição
+    const secretarySettingsRef = doc(firestore, 'users', secretaryId, 'settings', 'general');
+    batch.update(secretarySettingsRef, {
+      helperId: helperUser.uid,
+      helperEmail,
+      helperName,
+      helperConnectedAt: nowIso,
+      workMode: 'team',
+      activeInviteToken: '',
+    });
+
+    // 4. Registra o vínculo no documento de membership do próprio ajudante
+    const helperMembershipRef = doc(firestore, 'users', helperUser.uid, 'membership', 'team');
+    const membershipPayload: Record<string, any> = {
+      secretaryId,
+      inviteId: trimmedToken,
+      role: 'accounts_servant',
+      connectedAt: nowIso,
+      helperEmail,
+      helperName,
+    };
+    if (invite.congregationName) {
+      membershipPayload.congregationName = invite.congregationName;
+    }
+    batch.set(helperMembershipRef, membershipPayload, { merge: true });
+
+    await batch.commit();
+
+    saveStoredLinkedSecretary(helperUser.uid, secretaryId);
+    clearPendingInviteToken();
+
+    // Aceite dos termos no perfil próprio do ajudante (fora do batch cruzado)
+    try {
+      const helperSettingsRef = doc(firestore, 'users', helperUser.uid, 'settings', 'general');
+      await setDoc(
+        helperSettingsRef,
+        {
+          acceptedTermsAt: nowIso,
+          acceptedTermsVersion: 'v1_2026-07',
+        },
+        { merge: true }
+      );
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(`donativos_terms_accepted_${helperUser.uid}`, 'true');
+      }
+    } catch {
+      // ignora erro secundário local
+    }
+
+    return { ok: true, secretaryId };
+  } catch (error: any) {
+    console.error('Erro ao aceitar convite de ajudante:', error);
+    const code = error?.code || '';
+    if (code === 'permission-denied') {
+      return {
+        ok: false,
+        reason: 'Convite inválido, expirado, já utilizado ou restrito a outro e-mail verificado.',
+      };
+    }
+    return { ok: false, reason: 'Não foi possível validar o convite agora.' };
+  }
+}
+
+/**
+ * Desvincula o ajudante nas configurações do secretário e revoga o acesso imediatamente.
+ */
+export async function unlinkHelperAccount(
+  firestore: any,
+  secretaryId: string,
+  helperId?: string
+): Promise<boolean> {
   if (!firestore || !secretaryId) return false;
   try {
+    let targetHelperId = helperId?.trim() || '';
     const secretarySettingsRef = doc(firestore, 'users', secretaryId, 'settings', 'general');
-    await updateDoc(secretarySettingsRef, {
+
+    if (!targetHelperId) {
+      const snap = await getDoc(secretarySettingsRef);
+      if (snap.exists()) {
+        const val = snap.data()?.helperId;
+        if (typeof val === 'string') targetHelperId = val.trim();
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const batch = writeBatch(firestore);
+
+    batch.update(secretarySettingsRef, {
       helperId: '',
       helperEmail: '',
       helperName: '',
       helperConnectedAt: '',
+      activeInviteToken: '',
     });
+
+    if (targetHelperId) {
+      const teamMemberRef = doc(firestore, 'users', secretaryId, 'teamMembers', targetHelperId);
+      batch.set(
+        teamMemberRef,
+        {
+          secretaryId,
+          helperId: targetHelperId,
+          status: 'revoked',
+          revokedAt: nowIso,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+
+    await batch.commit();
+
+    // Limpeza auxiliar do membership do ajudante (falha silenciosa caso conta tenha sido removida)
+    if (targetHelperId) {
+      try {
+        const helperMembershipRef = doc(firestore, 'users', targetHelperId, 'membership', 'team');
+        await updateDoc(helperMembershipRef, {
+          secretaryId: '',
+          role: 'secretary',
+          revokedAt: nowIso,
+        });
+      } catch {
+        // O acesso já foi revogado em teamMembers e settings/general
+      }
+    }
+
     return true;
   } catch (error) {
     console.error('Erro ao desvincular ajudante:', error);
@@ -180,14 +506,14 @@ export async function unlinkHelperAccount(firestore: any, secretaryId: string) {
 }
 
 /**
- * Hook para gerenciar e recuperar a associação de equipe do usuário logado em tempo real
+ * Hook para gerenciar e recuperar a associação de equipe do usuário logado em tempo real.
+ * Não confia em localStorage para auto-gravar vínculos no Firestore e verifica revogação.
  */
 export function useTeamMembership(userId?: string) {
   const firestore = useFirestore();
-  const [linkedSecretaryId, setLinkedSecretaryId] = useState<string | null>(() => getStoredLinkedSecretary(userId));
-  const [isRoleAssistant, setIsRoleAssistant] = useState<boolean>(() => {
-    return userId ? getStoredRole(userId) === 'accounts_servant' : false;
-  });
+  const [linkedSecretaryId, setLinkedSecretaryId] = useState<string | null>(() =>
+    getStoredLinkedSecretary(userId)
+  );
   const [congregationName, setCongregationName] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('app_congregation_name') || '';
@@ -198,27 +524,9 @@ export function useTeamMembership(userId?: string) {
 
   useEffect(() => {
     if (!userId) {
+      setLinkedSecretaryId(null);
       setLoading(false);
       return;
-    }
-
-    // Inicializa instantaneamente com o armazenado no localStorage se disponível
-    const stored = getStoredLinkedSecretary(userId);
-    if (stored && stored !== userId) {
-      setLinkedSecretaryId(stored);
-    }
-
-    const storedRole = getStoredRole(userId);
-    if (storedRole === 'accounts_servant') {
-      setIsRoleAssistant(true);
-    }
-
-    // Verifica primeiro se tem convite pendente guardado para este usuário
-    const pendingInvite = getPendingInvite();
-    if (pendingInvite && pendingInvite !== userId) {
-      setLinkedSecretaryId(pendingInvite);
-      saveStoredLinkedSecretary(userId, pendingInvite);
-      setIsRoleAssistant(true);
     }
 
     if (!firestore) {
@@ -226,103 +534,93 @@ export function useTeamMembership(userId?: string) {
       return;
     }
 
-    // Escuta em tempo real o documento de associação da equipe
+    setLoading(true);
+    let memberUnsubscribe: (() => void) | null = null;
+    let currentWatchedSecretary = '';
+
+    const watchRevocation = (secretaryId: string) => {
+      if (currentWatchedSecretary === secretaryId) return;
+      if (memberUnsubscribe) {
+        memberUnsubscribe();
+        memberUnsubscribe = null;
+      }
+      currentWatchedSecretary = secretaryId;
+
+      const memberRef = doc(firestore, 'users', secretaryId, 'teamMembers', userId);
+      memberUnsubscribe = onSnapshot(
+        memberRef,
+        (memberSnap) => {
+          if (memberSnap.exists() && memberSnap.data()?.status === 'revoked') {
+            setLinkedSecretaryId(null);
+            clearHelperMembership(userId);
+          }
+        },
+        () => {
+          // Se for vínculo legado ainda sem doc teamMembers, não derruba enquanto settings/general confirmar
+        }
+      );
+    };
+
     const membershipRef = doc(firestore, 'users', userId, 'membership', 'team');
     const unsubscribe = onSnapshot(
       membershipRef,
-      async (snapshot) => {
+      (snapshot) => {
         if (snapshot.exists()) {
           const data = snapshot.data();
-          if (data?.role === 'accounts_servant') {
-            setIsRoleAssistant(true);
-            saveStoredRole('accounts_servant', userId);
-          }
-          if (data?.congregationName) {
+          if (typeof data?.congregationName === 'string' && data.congregationName) {
             setCongregationName(data.congregationName);
             if (typeof window !== 'undefined') {
               localStorage.setItem('app_congregation_name', data.congregationName);
             }
           }
-          if (data?.secretaryId && data.secretaryId !== userId) {
-            setLinkedSecretaryId(data.secretaryId);
-            saveStoredLinkedSecretary(userId, data.secretaryId);
-            setIsRoleAssistant(true);
+
+          if (typeof data?.secretaryId === 'string' && data.secretaryId && data.secretaryId !== userId) {
+            const secId = data.secretaryId;
+            setLinkedSecretaryId(secId);
+            saveStoredLinkedSecretary(userId, secId);
+            watchRevocation(secId);
             setLoading(false);
             return;
           }
         }
-        
-        // Se não encontrou secretaryId direto, consulta a coleção de convites
-        try {
-          const invQuery = query(collection(firestore, 'invites'), where('helperId', '==', userId));
-          const invSnap = await getDocs(invQuery);
-          if (!invSnap.empty) {
-            const foundSecId = invSnap.docs[0].data()?.secretaryId;
-            if (foundSecId && foundSecId !== userId) {
-              setLinkedSecretaryId(foundSecId);
-              saveStoredLinkedSecretary(userId, foundSecId);
-              setIsRoleAssistant(true);
-              setDoc(membershipRef, {
-                secretaryId: foundSecId,
-                role: 'accounts_servant',
-                connectedAt: new Date().toISOString(),
-              }, { merge: true }).catch(() => {});
-              setLoading(false);
-              return;
-            }
-          }
-        } catch (e) {
-          // Busca de fallback silenciosa
-        }
 
-        // Se não encontrou no Firestore, verifica o localStorage ou convite pendente
-        const currentPending = getPendingInvite();
-        if (currentPending && currentPending !== userId) {
-          setLinkedSecretaryId(currentPending);
-          saveStoredLinkedSecretary(userId, currentPending);
-          setIsRoleAssistant(true);
-          // Auto-registra no Firestore para consistência
-          setDoc(membershipRef, {
-            secretaryId: currentPending,
-            role: 'accounts_servant',
-            connectedAt: new Date().toISOString(),
-          }, { merge: true }).catch(() => {});
-        } else {
-          const stored = getStoredLinkedSecretary(userId);
-          if (stored && stored !== userId) {
-            setLinkedSecretaryId(stored);
-            setIsRoleAssistant(true);
-            setDoc(membershipRef, {
-              secretaryId: stored,
-              role: 'accounts_servant',
-              connectedAt: new Date().toISOString(),
-            }, { merge: true }).catch(() => {});
-          }
+        // Sem vínculo ativo no Firestore: limpa cache local obsoleto
+        if (memberUnsubscribe) {
+          memberUnsubscribe();
+          memberUnsubscribe = null;
+          currentWatchedSecretary = '';
         }
+        setLinkedSecretaryId(null);
+        saveStoredLinkedSecretary(userId, null);
         setLoading(false);
       },
       (error) => {
-        console.warn('Erro ao escutar associação de equipe:', error);
-        const stored = getStoredLinkedSecretary(userId);
-        if (stored && stored !== userId) {
-          setLinkedSecretaryId(stored);
-          setIsRoleAssistant(true);
-        }
+        console.warn('Aviso ao escutar associação de equipe:', error);
         setLoading(false);
       }
     );
 
     return () => {
       unsubscribe();
+      if (memberUnsubscribe) memberUnsubscribe();
     };
   }, [firestore, userId]);
 
-  const storedSecretary = userId ? getStoredLinkedSecretary(userId) : null;
-  const storedRole = userId ? getStoredRole(userId) : 'secretary';
-  const activeSecretary = (linkedSecretaryId && linkedSecretaryId !== userId) ? linkedSecretaryId : (storedSecretary && storedSecretary !== userId ? storedSecretary : null);
+  const activeSecretary =
+    linkedSecretaryId && linkedSecretaryId !== userId ? linkedSecretaryId : null;
   const isHelper = Boolean(activeSecretary);
-  const effectiveUserId = activeSecretary ? activeSecretary : (userId || '');
+  const effectiveUserId = activeSecretary ? activeSecretary : userId || '';
   const effectiveRole = isHelper ? 'accounts_servant' : 'secretary';
+
+  // Garante coerência com role-store quando o vínculo está confirmado
+  useEffect(() => {
+    if (!userId || loading) return;
+    if (isHelper) {
+      if (getStoredRole(userId) !== 'accounts_servant') {
+        saveStoredRole('accounts_servant', userId);
+      }
+    }
+  }, [userId, isHelper, loading]);
 
   return {
     isHelper,
@@ -330,6 +628,6 @@ export function useTeamMembership(userId?: string) {
     effectiveUserId,
     effectiveRole,
     congregationName,
-    loading
+    loading,
   };
 }

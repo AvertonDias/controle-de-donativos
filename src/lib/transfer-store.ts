@@ -1,15 +1,17 @@
 "use client";
 
-import { 
-  collection, 
-  doc, 
-  getDoc, 
-  getDocs, 
-  setDoc, 
-  updateDoc, 
-  deleteDoc,
-  serverTimestamp 
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  writeBatch,
+  serverTimestamp,
+  Timestamp,
 } from "firebase/firestore";
+import { generateSecureToken } from "@/lib/team-store";
 
 export interface TransferRequest {
   id: string;
@@ -18,52 +20,67 @@ export interface TransferRequest {
   fromSecretaryEmail?: string;
   congregationName?: string;
   helperName?: string;
-  status: 'pending' | 'completed' | 'cancelled';
+  targetHelperId?: string;
+  status: 'pending' | 'in_progress' | 'completed' | 'cancelled';
   createdAt: string;
   expiresAt: string;
+  expiresAtServer?: any;
   completedAt?: string;
+  completedAtServer?: any;
   completedByUserId?: string;
   completedByName?: string;
 }
 
 /**
  * Cria uma solicitação de transferência de responsabilidade no Firestore
+ * usando identificador criptográfico aleatório e validade de 7 dias.
  */
 export async function createTransferInvite(
   firestore: any,
   secretaryUser: { uid: string; email?: string | null; displayName?: string | null },
   secretaryName: string,
-  helperName?: string
+  helperName?: string,
+  targetHelperId?: string
 ): Promise<string | null> {
   if (!firestore || !secretaryUser?.uid) return null;
 
   try {
-    const transferId = `transf_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    const transferId = `transf_${generateSecureToken(24)}`;
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000); // 7 dias
 
-    const transferDocRef = doc(firestore, "transfers", transferId);
-    await setDoc(transferDocRef, {
+    const payload: Record<string, any> = {
       id: transferId,
       fromSecretaryId: secretaryUser.uid,
-      fromSecretaryName: secretaryName.trim() || secretaryUser.displayName || secretaryUser.email || "Secretário Atual",
+      fromSecretaryName:
+        secretaryName.trim() || secretaryUser.displayName || secretaryUser.email || "Secretário Atual",
       fromSecretaryEmail: secretaryUser.email || "",
       helperName: helperName || "",
       status: "pending",
       createdAt: now.toISOString(),
       expiresAt: expiresAt.toISOString(),
-    });
+      expiresAtServer: Timestamp.fromDate(expiresAt),
+    };
 
-    // Registra também nas configurações do secretário atual
-    try {
-      const secSettingsRef = doc(firestore, "users", secretaryUser.uid, "settings", "general");
-      await setDoc(secSettingsRef, {
+    if (targetHelperId?.trim()) {
+      payload.targetHelperId = targetHelperId.trim();
+    }
+
+    const batch = writeBatch(firestore);
+    const transferDocRef = doc(firestore, "transfers", transferId);
+    batch.set(transferDocRef, payload);
+
+    const secSettingsRef = doc(firestore, "users", secretaryUser.uid, "settings", "general");
+    batch.set(
+      secSettingsRef,
+      {
         activeTransferId: transferId,
         activeTransferCreatedAt: now.toISOString(),
-      }, { merge: true });
-    } catch (e) {
-      console.warn("Aviso ao salvar activeTransferId nas configurações:", e);
-    }
+      },
+      { merge: true }
+    );
+
+    await batch.commit();
 
     return transferId;
   } catch (error) {
@@ -75,22 +92,32 @@ export async function createTransferInvite(
 /**
  * Cancela um convite de transferência pendente
  */
-export async function cancelTransferInvite(firestore: any, secretaryId: string, transferId: string): Promise<boolean> {
+export async function cancelTransferInvite(
+  firestore: any,
+  secretaryId: string,
+  transferId: string
+): Promise<boolean> {
   if (!firestore || !transferId) return false;
   try {
+    const batch = writeBatch(firestore);
     const transferDocRef = doc(firestore, "transfers", transferId);
-    await updateDoc(transferDocRef, {
+    batch.update(transferDocRef, {
       status: "cancelled",
       cancelledAt: new Date().toISOString(),
     });
 
     if (secretaryId) {
       const secSettingsRef = doc(firestore, "users", secretaryId, "settings", "general");
-      await setDoc(secSettingsRef, {
-        activeTransferId: "",
-        activeTransferCreatedAt: "",
-      }, { merge: true });
+      batch.set(
+        secSettingsRef,
+        {
+          activeTransferId: "",
+          activeTransferCreatedAt: "",
+        },
+        { merge: true }
+      );
     }
+    await batch.commit();
     return true;
   } catch (error) {
     console.error("Erro ao cancelar transferência:", error);
@@ -104,7 +131,11 @@ export interface TransferProgressCallback {
 
 /**
  * Executa a migração e transferência completa de todos os dados da congregação
- * (Configurações, Doações e Entradas de todos os meses/anos) para o novo Secretário.
+ * (Configurações, Doações e Transferências Eletrônicas) para o novo Secretário.
+ *
+ * Quando executada pelo novo secretário via link, abre primeiro uma janela temporária
+ * de 15 minutos (`status: 'in_progress'`) validada pelas regras do Firestore e fecha
+ * imediatamente ao concluir (`status: 'completed'`, `activeTransferId: ''`).
  */
 export async function transferCongregationData(
   firestore: any,
@@ -123,8 +154,26 @@ export async function transferCongregationData(
     return { success: false, entriesCount: 0, error: "A conta de origem e destino são as mesmas." };
   }
 
+  if (!transferId) {
+    return {
+      success: false,
+      entriesCount: 0,
+      error: "É necessário um link de transferência válido para concluir a migração com segurança.",
+    };
+  }
+
   try {
-    onProgress?.("Lendo configurações da congregação...", 10);
+    const transferDocRef = doc(firestore, "transfers", transferId);
+
+    onProgress?.("Validando autorização de transferência...", 5);
+    await updateDoc(transferDocRef, {
+      status: "in_progress",
+      completedByUserId: toUserId,
+      completedByName: newSecretaryName.trim(),
+      completedAtServer: serverTimestamp(),
+    });
+
+    onProgress?.("Lendo configurações da congregação...", 15);
 
     // 1. Ler configurações do secretário de origem
     const oldSettingsRef = doc(firestore, "users", fromSecretaryId, "settings", "general");
@@ -140,15 +189,28 @@ export async function transferCongregationData(
     const newSettingsPayload: Record<string, any> = {
       meetingDays: oldSettings.meetingDays || [4, 6],
       secretaryName: newSecretaryName.trim() || oldSettings.secretaryName || "Novo Secretário",
-      accountsServantName: keepOldSecretaryAsHelper 
-        ? (oldSettings.secretaryName || "Antigo Secretário") 
-        : (oldSettings.accountsServantName || ""),
+      accountsServantName: keepOldSecretaryAsHelper
+        ? oldSettings.secretaryName || "Antigo Secretário"
+        : oldSettings.accountsServantName || "",
       receiptRemindersEnabled: oldSettings.receiptRemindersEnabled ?? true,
       reminderTime: oldSettings.reminderTime || "11:00",
-      workMode: keepOldSecretaryAsHelper ? "team" : (oldSettings.workMode || "solo"),
-      helperId: keepOldSecretaryAsHelper ? fromSecretaryId : (oldSettings.helperId === toUserId ? "" : (oldSettings.helperId || "")),
-      helperEmail: keepOldSecretaryAsHelper ? (oldSettings.fromSecretaryEmail || "") : (oldSettings.helperId === toUserId ? "" : (oldSettings.helperEmail || "")),
-      helperName: keepOldSecretaryAsHelper ? (oldSettings.secretaryName || "") : (oldSettings.helperId === toUserId ? "" : (oldSettings.helperName || "")),
+      workMode: keepOldSecretaryAsHelper ? "team" : oldSettings.workMode || "solo",
+      congregationName: oldSettings.congregationName || "",
+      helperId: keepOldSecretaryAsHelper
+        ? fromSecretaryId
+        : oldSettings.helperId === toUserId
+        ? ""
+        : oldSettings.helperId || "",
+      helperEmail: keepOldSecretaryAsHelper
+        ? ""
+        : oldSettings.helperId === toUserId
+        ? ""
+        : oldSettings.helperEmail || "",
+      helperName: keepOldSecretaryAsHelper
+        ? oldSettings.secretaryName || ""
+        : oldSettings.helperId === toUserId
+        ? ""
+        : oldSettings.helperName || "",
       transferredFromSecretaryId: fromSecretaryId,
       transferredAt: now,
       activeTransferId: "",
@@ -228,52 +290,79 @@ export async function transferCongregationData(
       console.warn("Aviso ao copiar transferências eletrônicas mensais:", subError);
     }
 
-    onProgress?.("Finalizando transferência...", 90);
+    onProgress?.("Finalizando transferência...", 92);
 
-    // 4. Se o antigo secretário for continuar como ajudante, vincula o membership dele
+    // 4. Finalização atômica: encerra a janela de transferência imediatamente
+    const finalBatch = writeBatch(firestore);
+
     if (keepOldSecretaryAsHelper) {
-      const oldUserMembershipRef = doc(firestore, "users", fromSecretaryId, "membership", "team");
-      await setDoc(oldUserMembershipRef, {
+      const newTeamMemberRef = doc(firestore, "users", toUserId, "teamMembers", fromSecretaryId);
+      finalBatch.set(newTeamMemberRef, {
         secretaryId: toUserId,
+        helperId: fromSecretaryId,
+        transferId,
         role: "accounts_servant",
+        status: "active",
+        helperName: oldSettings.secretaryName || "",
+        helperEmail: "",
         connectedAt: now,
-      }, { merge: true });
-    } else {
-      // Caso contrário, limpa vínculo de ajudante
+        updatedAt: serverTimestamp(),
+      });
+
       const oldUserMembershipRef = doc(firestore, "users", fromSecretaryId, "membership", "team");
-      await setDoc(oldUserMembershipRef, {
-        secretaryId: "",
-        role: "secretary_emeritus",
-        transferredTo: toUserId,
-        transferredAt: now,
-      }, { merge: true });
+      finalBatch.set(
+        oldUserMembershipRef,
+        {
+          secretaryId: toUserId,
+          transferId,
+          role: "accounts_servant",
+          connectedAt: now,
+        },
+        { merge: true }
+      );
+    } else {
+      const oldUserMembershipRef = doc(firestore, "users", fromSecretaryId, "membership", "team");
+      finalBatch.set(
+        oldUserMembershipRef,
+        {
+          secretaryId: "",
+          role: "secretary_emeritus",
+          transferredTo: toUserId,
+          transferredAt: now,
+        },
+        { merge: true }
+      );
     }
 
-    // 5. Atualiza o registro do antigo secretário informando a transferência concluída
-    await setDoc(oldSettingsRef, {
+    finalBatch.update(oldSettingsRef, {
       responsibilityTransferred: true,
       transferredToId: toUserId,
-      transferredToName: newSecretaryName,
+      transferredToName: newSecretaryName.trim(),
       transferredAt: now,
       activeTransferId: "",
-    }, { merge: true });
+    });
 
-    // 6. Atualiza o documento de transferência se houver
-    if (transferId) {
-      const transferDocRef = doc(firestore, "transfers", transferId);
-      await updateDoc(transferDocRef, {
-        status: "completed",
-        completedAt: now,
-        completedByUserId: toUserId,
-        completedByName: newSecretaryName,
-      }).catch(e => console.warn("Aviso ao atualizar documento de transferência:", e));
-    }
+    finalBatch.update(transferDocRef, {
+      status: "completed",
+      completedAt: now,
+      completedAtServer: serverTimestamp(),
+      completedByUserId: toUserId,
+      completedByName: newSecretaryName.trim(),
+    });
+
+    await finalBatch.commit();
 
     onProgress?.("Transferência concluída com sucesso!", 100);
 
     return { success: true, entriesCount: totalEntries };
   } catch (error: any) {
     console.error("Erro na transferência de congregação:", error);
-    return { success: false, entriesCount: 0, error: error.message || "Erro desconhecido" };
+    return {
+      success: false,
+      entriesCount: 0,
+      error: error?.code === "permission-denied"
+        ? "Convite de transferência inválido, expirado ou não autorizado."
+        : error?.message || "Erro desconhecido",
+    };
   }
 }

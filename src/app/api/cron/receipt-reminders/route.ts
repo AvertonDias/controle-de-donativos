@@ -148,8 +148,8 @@ async function handleCron(req: NextRequest) {
       const dates = new Set<string>();
       entriesSnap.forEach((d) => {
         const entryDate = d.data()?.date;
-        if (typeof entryDate === 'string' && entryDate) {
-          dates.add(entryDate);
+        if (typeof entryDate === 'string' && entryDate.trim()) {
+          dates.add(entryDate.trim().slice(0, 10));
         }
       });
       entriesDatesCache.set(cacheKey, dates);
@@ -174,8 +174,31 @@ async function handleCron(req: NextRequest) {
 
         if (memberSnap.exists) {
           const secId = memberSnap.data()?.secretaryId;
-          if (typeof secId === 'string' && secId.trim()) {
-            targetUserId = secId.trim();
+          if (typeof secId === 'string' && secId.trim() && secId.trim() !== subscriberUid) {
+            const candidateSecId = secId.trim();
+            const teamMemberSnap = await admin.db
+              .collection('users')
+              .doc(candidateSecId)
+              .collection('teamMembers')
+              .doc(subscriberUid)
+              .get();
+
+            if (teamMemberSnap.exists) {
+              const tmData = teamMemberSnap.data();
+              if (
+                tmData?.status === 'active' &&
+                tmData?.secretaryId === candidateSecId &&
+                tmData?.helperId === subscriberUid
+              ) {
+                targetUserId = candidateSecId;
+              }
+            } else {
+              // Compatibilidade com vínculos legados ainda sem doc teamMembers
+              const secSettings = await getCongregationSettings(candidateSecId);
+              if (secSettings?.helperId === subscriberUid) {
+                targetUserId = candidateSecId;
+              }
+            }
           }
         }
 
@@ -184,10 +207,21 @@ async function handleCron(req: NextRequest) {
           continue;
         }
 
-        const meetingDays: number[] =
-          Array.isArray(settings?.meetingDays) && settings.meetingDays.length > 0
-            ? settings.meetingDays.filter((d: unknown): d is number => typeof d === 'number')
-            : [4, 6];
+        const meetingDays: number[] = Array.isArray(settings?.meetingDays)
+          ? settings.meetingDays.filter((d: unknown): d is number => typeof d === 'number')
+          : [];
+        if (meetingDays.length === 0) {
+          continue;
+        }
+
+        let startDateStr: string | null = null;
+        if (typeof settings?.acceptedTermsAt === 'string' && settings.acceptedTermsAt) {
+          const parsedStart = new Date(settings.acceptedTermsAt);
+          if (!Number.isNaN(parsedStart.getTime())) {
+            const spStart = getSaoPauloNow(parsedStart);
+            startDateStr = `${spStart.year}-${String(spStart.month).padStart(2, '0')}-${String(spStart.day).padStart(2, '0')}`;
+          }
+        }
 
         const reminderTimeStr =
           typeof settings?.reminderTime === 'string' ? settings.reminderTime : '11:00';
@@ -210,6 +244,10 @@ async function handleCron(req: NextRequest) {
           const m = String(meetingDateUtc.getUTCMonth() + 1).padStart(2, '0');
           const d = String(meetingDateUtc.getUTCDate()).padStart(2, '0');
           const dateStr = `${y}-${m}-${d}`;
+
+          if (startDateStr && dateStr < startDateStr) {
+            continue;
+          }
 
           const entryDates = await getMonthEntryDates(targetUserId, y, m);
           if (entryDates.has(dateStr)) {
