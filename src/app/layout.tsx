@@ -9,7 +9,7 @@ import { ApkUpdateBanner } from '@/components/apk-update-banner';
 import ApkInstalledNotice from '@/components/ApkInstalledNotice';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from '@/components/app-sidebar';
-import { AppFooter } from '@/components/app-footer';
+import { AppFooter } from '@/components/app-footer'; import { SplashAnimation } from '@/components/SplashAnimation';
 import Script from 'next/script';
 
 export const metadata: Metadata = {
@@ -46,7 +46,7 @@ export default function RootLayout({
         <link rel="apple-touch-icon" href="/Icon.png" />
       </head>
       <body className="font-body antialiased bg-background text-foreground">
-        <FirebaseClientProvider>
+        <SplashAnimation />        <FirebaseClientProvider>
           <SidebarProvider>
             <div className="flex min-h-screen w-full bg-background">
               <AppSidebar />
