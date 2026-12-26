@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { usePathname } from "next/navigation";
-import { ExternalLink, MessageCircle } from "lucide-react";
+import { ExternalLink, MessageCircle } from "lucide-react"; import { APP_VERSION } from "@/lib/app-version";
 
 const APPS_PORTFOLIO_URL = "https://aplicativos-ton.vercel.app/";
 const WHATSAPP_SUPPORT_URL =
@@ -43,7 +43,7 @@ export function AppFooter() {
         </div>
 
         <p suppressHydrationWarning className="text-[11px] text-muted-foreground/80">
-          © {new Date().getFullYear()} Controle de Donativos • Ton Aplicativos
+          © {new Date().getFullYear()} v{APP_VERSION} Controle de Donativos • Ton Aplicativos
         </p>
       </div>
     </footer>
