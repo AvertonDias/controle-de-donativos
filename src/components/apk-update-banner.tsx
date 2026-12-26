@@ -134,10 +134,10 @@ export function ApkUpdateBanner() {
         </div>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold text-slate-900">
-            Atualização disponível (v{update.version})
+            Nova versão do aplicativo disponível (v{update.version})
           </p>
           <p className="mt-0.5 text-xs text-slate-600 leading-snug">
-            Uma nova versão do aplicativo está pronta para download.
+            Atualize o aplicativo para aproveitar as melhorias mais recentes.
           </p>
           <div className="mt-2.5 flex flex-wrap gap-2">
             <Button
