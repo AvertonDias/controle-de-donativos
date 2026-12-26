@@ -43,7 +43,7 @@ export function AppFooter() {
         </div>
 
         <p suppressHydrationWarning className="text-[11px] text-muted-foreground/80">
-          © {new Date().getFullYear()} v{APP_VERSION} Controle de Donativos • Ton Aplicativos
+          © {new Date().getFullYear()} Controle de Donativos • v{APP_VERSION}
         </p>
       </div>
     </footer>
