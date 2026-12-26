@@ -25,7 +25,7 @@ export default function ApkInstalledNotice() {
     async function checkInstalledApp() {
       try {
         if (Capacitor.isNativePlatform()) return;
-        if (!window.matchMedia('(display-mode: standalone)').matches) return;
+        const isInstalledPwa = ['standalone', 'minimal-ui', 'fullscreen'].some((mode) => window.matchMedia(`(display-mode: ${mode})`).matches); if (!isInstalledPwa) return;
 
         const dismissedUntil = Number(localStorage.getItem(DISMISS_KEY) || 0);
         if (dismissedUntil > Date.now()) return;
@@ -44,9 +44,9 @@ export default function ApkInstalledNotice() {
       }
     }
 
-    checkInstalledApp();
+    checkInstalledApp(); const onVisible = () => { if (document.visibilityState === 'visible') void checkInstalledApp(); }; document.addEventListener('visibilitychange', onVisible); window.addEventListener('focus', onVisible); window.addEventListener('pageshow', onVisible);
     return () => {
-      cancelled = true;
+      cancelled = true; document.removeEventListener('visibilitychange', onVisible); window.removeEventListener('focus', onVisible); window.removeEventListener('pageshow', onVisible);
     };
   }, []);
 
