@@ -4,4 +4,5 @@
     <string name="title_activity_main">Controle de Donativos</string>
     <string name="package_name">com.controledonativos.app</string>
     <string name="custom_url_scheme">com.controledonativos.app</string>
+    <string name="asset_statements">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://controle-de-donativos.vercel.app\"}}]</string>
 </resources>
