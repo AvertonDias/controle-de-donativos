@@ -21,5 +21,12 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "related_applications": [
+    {
+      "platform": "play",
+      "id": "com.controledonativos.app"
+    }
+  ],
+  "prefer_related_applications": false
 }

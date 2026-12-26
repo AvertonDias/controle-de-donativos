@@ -6,6 +6,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { InstallPwaPrompt } from '@/components/install-pwa-prompt';
 import { NativeInitializer } from '@/components/native-initializer';
 import { ApkUpdateBanner } from '@/components/apk-update-banner';
+import ApkInstalledNotice from '@/components/ApkInstalledNotice';
 import { SidebarProvider } from '@/components/ui/sidebar';
 import { AppSidebar } from '@/components/app-sidebar';
 import { AppFooter } from '@/components/app-footer';
@@ -60,6 +61,7 @@ export default function RootLayout({
           <InstallPwaPrompt />
           <NativeInitializer />
           <ApkUpdateBanner />
+          <ApkInstalledNotice />
           <Toaster />
         </FirebaseClientProvider>
         <Script id="register-sw" strategy="afterInteractive">
