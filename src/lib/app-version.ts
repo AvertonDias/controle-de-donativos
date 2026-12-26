@@ -1,2 +1,7 @@
-/** Versao atual do app, exibida no rodape. Manter em sincronia com "version" do package.json. */
-export const APP_VERSION = '1.0.4';
+import packageJson from '../../package.json';
+
+/**
+ * Versao atual do app (fonte unica: campo "version" do package.json,
+ * mesma fonte usada por app-version-label.tsx).
+ */
+export const APP_VERSION: string = packageJson.version;
