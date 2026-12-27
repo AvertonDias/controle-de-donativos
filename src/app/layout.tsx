@@ -46,7 +46,7 @@ export default function RootLayout({
         <link rel="apple-touch-icon" href="/Icon.png" />
       </head>
       <body className="font-body antialiased bg-background text-foreground">
-        <SplashAnimation />        <FirebaseClientProvider>
+        <SentryInit /><SplashAnimation />        <FirebaseClientProvider>
           <SidebarProvider>
             <div className="flex min-h-screen w-full bg-background">
               <AppSidebar />
@@ -81,3 +81,6 @@ export default function RootLayout({
     </html>
   );
 }
+
+import { SentryInit } from '@/components/sentry-init';
+
