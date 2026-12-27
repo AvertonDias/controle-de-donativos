@@ -1,0 +1,34 @@
+name: Lembretes de recibos (horario do usuario)
+
+# O cron da Vercel (plano Hobby) roda 1x/dia as 11h BRT e serve apenas
+# como verificacao. Quem respeita o horario salvo por usuario
+# (settings.reminderTime) e este workflow: ele chama a rota a cada
+# 15 minutos e a rota so envia apos o horario escolhido, com
+# deduplicacao diaria em sentReminders (sem duplicar).
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: none
+
+concurrency:
+  group: receipt-reminders
+  cancel-in-progress: false
+
+jobs:
+  disparar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Chamar rota de lembretes
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          args=(-fsS --max-time 60)
+          if [ -n "$CRON_SECRET" ]; then
+            args+=(-H "Authorization: Bearer $CRON_SECRET")
+          fi
+          curl "${args[@]}" https://controle-de-donativos.vercel.app/api/cron/receipt-reminders
+          echo
