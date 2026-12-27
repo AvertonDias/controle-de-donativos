@@ -164,7 +164,7 @@ jobs:
 
       - name: Compilar APK debug
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: python3 ../scripts/app-update-patch.py && ./gradlew assembleDebug --no-daemon
 
       - name: Validar assinatura do APK com apksigner
         run: |
