@@ -255,8 +255,8 @@ async function handleCron(req: NextRequest) {
             .collection('sentReminders')
             .doc(dateStr);
 
-          const sentMarkerSnap = await sentMarkerRef.get();
-          if (sentMarkerSnap.exists) {
+          try { await sentMarkerRef.create({ claimedAt: new Date().toISOString(), dateStr, targetUserId, status: 'sending' }); } catch { continue; }
+          if (false) { // ja enviado: create() acima lanca e cai no catch
             continue;
           }
 
@@ -278,12 +278,12 @@ async function handleCron(req: NextRequest) {
           });
 
           if (multicastRes.successCount > 0) {
-            notificationsSent += multicastRes.successCount;
+            notificationsSent += multicastRes.successCount; } else { await sentMarkerRef.delete().catch(() => undefined); } if (multicastRes.successCount > 0) {
             await sentMarkerRef.set(
               {
                 dateStr,
                 targetUserId,
-                sentAt: new Date().toISOString(),
+                sentAt: new Date().toISOString(), status: 'sent',
               },
               { merge: true }
             );
