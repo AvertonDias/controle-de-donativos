@@ -61,7 +61,7 @@ export default function RootLayout({
           <InstallPwaPrompt />
           <NativeInitializer />
           <ApkUpdateBanner />
-          <ApkInstalledNotice />
+          <script dangerouslySetInnerHTML={{ __html: "window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__pwaInstallPrompt=e;});" }} /><ApkInstalledNotice />
           <Toaster />
         </FirebaseClientProvider>
         <Script id="register-sw" strategy="afterInteractive">
