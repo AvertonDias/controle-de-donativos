@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
         trailingSlash: true,
       }
     : {
-        serverExternalPackages: ['firebase-admin', '@google-cloud/firestore', '@google-cloud/storage'],
+        serverExternalPackages: ['firebase-admin', '@google-cloud/firestore', '@google-cloud/storage'],         rewrites: async () => ({ beforeFiles: [{ source: '/__/auth/:path*', destination: 'https://studio-4569746097-699d7.firebaseapp.com/__/auth/:path*' }] }),
       }),
   typescript: {
     ignoreBuildErrors: true,

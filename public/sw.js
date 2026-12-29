@@ -1,5 +1,5 @@
 // Service Worker para PWA - Controle de Donativos com Suporte a Web Push (FCM)
-const CACHE_NAME = 'donativos-v5';
+const CACHE_NAME = 'donativos-v6';
 
 function sanitizeRelativeUrl(raw) {
   if (typeof raw !== 'string') return '/';
@@ -32,7 +32,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   try {
     const url = new URL(event.request.url);
-    if (url.pathname.startsWith('/api/')) return;
+    if (url.pathname.startsWith('/__/') || url.pathname.startsWith('/api/')) return;
   } catch (e) {
     // ignora URL inválida
   }
